@@ -142,6 +142,19 @@ describe('DockerUpdates install queue', () => {
     await flush();
   });
 
+  it('ignores a retained install command, which the broker would replay on every reconnection', async () => {
+    await startWithContainers([buildContainer({ serviceName: 'plex', name: 'plex-1' })]);
+    mockedHelper.updateContainer.mockResolvedValue(true);
+
+    mockMqttClient.simulateMessage(installTopic('plex'), 'INSTALL', { retain: true });
+    await flush();
+    expect(mockedHelper.updateContainer).not.toHaveBeenCalled();
+
+    mockMqttClient.simulateMessage(installTopic('plex'), 'INSTALL');
+    await flush();
+    expect(mockedHelper.updateContainer).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the second install even when the first one fails', async () => {
     const plex = buildContainer({ serviceName: 'plex', name: 'plex-1' });
     const sonarr = buildContainer({ serviceName: 'sonarr', name: 'sonarr-1', composeService: 'sonarr' });

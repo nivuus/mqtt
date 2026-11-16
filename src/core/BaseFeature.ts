@@ -131,6 +131,28 @@ export abstract class BaseFeature {
   }
 
   /**
+   * Listen to command topics (a button press, a form field, an order): like
+   * listenToMessages, minus retained messages. A command is an event, never a state: the
+   * broker replays a retained one on every (re)subscription, so the agent would run it
+   * again at each start and each reconnection. Every handler that acts on the host goes
+   * through here; listenToMessages is for topics whose retained value is the point
+   * (discovery configs).
+   */
+  protected listenToCommands(
+    listener: (topic: string, payload: Buffer, packet?: IPublishPacket) => void | Promise<void>,
+  ): void {
+    const ownTree = this.prefixTopic(`${this._featureName}/`);
+    this.listenToMessages((topic, payload, packet) => {
+      if (!packet?.retain) return listener(topic, payload, packet);
+      // The listener sees every message of the client; only this feature's own tree is its business.
+      if (topic.startsWith(ownTree)) {
+        logger.warn(`[${this._featureName}] Ignoring a retained message on command topic ${topic}; `
+          + 'clear it on the broker with an empty retained publish.');
+      }
+    });
+  }
+
+  /**
    * Publishes the Home Assistant discovery payloads for entities managed by this feature.
    * Concrete classes must implement this to define their entities.
    */

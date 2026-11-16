@@ -152,7 +152,7 @@ export class SystemdServices extends BaseFeature {
       await this.mqttClient.subscribe(restartTopic, { qos: 1 });
     }
 
-    this.listenToMessages(async (topic, message, packet) => {
+    this.listenToCommands(async (topic, message) => {
       const topicStr = topic.toString();
 
       for (const serviceName of this.services) {
@@ -160,11 +160,8 @@ export class SystemdServices extends BaseFeature {
         const restartTopic = this.prefixTopic(`${this.featureName}/${serviceId}/restart`);
         if (topicStr !== restartTopic) continue;
 
-        // A retained command is replayed by the broker on every (re)subscription: a
-        // button press is an event, never a state to re-apply.
-        if (packet?.retain) {
-          logger.warn(`Ignoring a retained restart command for ${serviceName}.`);
-        } else if (message.toString() !== RESTART_PAYLOAD_PRESS) {
+        // Retained presses never get here: listenToCommands drops them.
+        if (message.toString() !== RESTART_PAYLOAD_PRESS) {
           logger.warn(`Ignoring a restart command for ${serviceName} without the press payload.`);
         } else {
           await this.restartService(serviceName);

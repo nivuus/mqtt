@@ -65,11 +65,7 @@ export class GuestVpn extends BaseFeature {
 
   protected async setup(): Promise<void> {
     await this.mqttClient.subscribe(this.prefixTopic(this.topics.switchSet));
-    this.mqttClient.on('message', this.onMessage);
-  }
-
-  protected async cleanup(): Promise<void> {
-    this.mqttClient.off('message', this.onMessage);
+    this.listenToCommands(this.onMessage);
   }
 
   /**

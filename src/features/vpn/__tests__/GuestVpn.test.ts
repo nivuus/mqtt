@@ -92,6 +92,14 @@ describe('GuestVpn feature', () => {
     expect(h.nm.calls.filter(c => c.args.includes('up') || c.args.includes('down'))).toHaveLength(0);
   });
 
+  it('ignores a retained switch command, which the broker would replay on every reconnection', async () => {
+    await h.start();
+    h.mqtt.simulateMessage(TOPIC('switch/set'), 'ON', { retain: true });
+    await h.feature.whenIdle();
+    expect(await h.desiredFile()).toBeUndefined();
+    expect(h.upCalls()).toBe(0);
+  });
+
   it('update publishes state, exit ip, on_orange and reconciles DNS', async () => {
     await writeDesiredEnabled(h.nm.cfg.stateFile, true);
     await h.nm.addProfile('nivuus-guest-vpn', 'nivuus-guest-vpn', true);
