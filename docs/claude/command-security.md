@@ -71,9 +71,71 @@ password entity is always the retained `{"value":""}`, which also overwrites wha
 agent retained. A typed value is staged in memory and never echoed; an empty field means "keep
 the stored one". `mode: 'password'` only masks the input on screen.
 
-## Open decision: who may publish
+## 4. Who may ask: administrators, through Home Assistant's own check
 
-Options looked at on 2026-11-16 (none implemented):
+Decided on 2026-11-16. Home Assistant reaches the broker as ONE client, so on the command
+topics neither the broker nor the agent can tell an administrator from any other Home
+Assistant user. The three changes below are therefore made, from Home Assistant, through
+another door:
+
+| Change | Admin WebSocket action | MQTT command it shares its code with |
+|---|---|---|
+| add / remove a firewall rule | `admin.firewall_rule` | `firewalld_manager/rule/set` |
+| move an interface to a zone | `admin.interface_zone` | `firewalld_manager/<iface>_zone_select/set` |
+| create a Wi-Fi network | `admin.wifi_create` | `hostapd_manager/new_*/set` + `command/add_hotspot` |
+| rename / re-key a Wi-Fi network | `admin.wifi_update` | `hostapd_manager/network_<n>/*/set` + `command/apply` |
+| delete a Wi-Fi network | `admin.wifi_delete` | `hostapd_manager/network_<n>/command/delete` |
+| save the PPPoE credentials | `admin.pppoe_credentials` | `pppoe_credentials/*_input/set` + `command/save_credentials` |
+
+- **One implementation.** Each action (`src/features/admin/adminWebSocketHandlers.ts`) calls the
+  public method of the running feature that the MQTT handler calls: `FirewallManager.changeRule`
+  / `changeInterfaceZone` (decided in `firewallChanges.ts`), `HostapdManager.createNetwork` /
+  `updateNetwork` / `deleteNetwork`, `PppoeCredentials.changeCredentials`. Never add a check to
+  one channel only: put it in that method. `src/features/admin/__tests__/` sends the same
+  request through both channels and compares the outcomes.
+- **Structured answers.** An action answers `{ ok: true, ... }` or
+  `{ ok: false, failed: <code>, detail?, interface? }` and throws nothing for a refusal; the
+  codes are listed in `firewallRules.ts`, `wifiChanges.ts` and `PppoeCredentials.ts`. A feature
+  the agent does not run answers `failed: 'unavailable'`. No answer carries a passphrase.
+- **Who holds the other end.** The `nivuus_wizard` integration (`nivuus/home-manager`,
+  `stack/config/custom_components/nivuus_wizard/`) registers one admin-only Home Assistant action
+  per change; the dashboard's edit cards call those actions. The token is Home Assistant's; the
+  agent trusts its holder, as it trusts the `vpn` feature's.
+- **The broker closes the first door to Home Assistant.** Its `home-assistant` role is denied
+  publishing on the command topics of the table (`ADMIN_COMMAND_TOPICS` in
+  `home-manager/hooks/mqtt_accounts.py`; commands for an existing accounts file in
+  `home-manager/docs/claude/mqtt-admin-commands.md`). The agent still subscribes to them: its
+  own account and the operator's may publish them, and the checks of sections 1 to 3 still
+  apply there. **A command topic added for one of these changes must be added to that list.**
+- **The wizard's own actions obey the same firewall rule**: `firewall.add_port`,
+  `firewall.add_forward` and `network.set_interface_zone` go through `firewallChanges.ts`.
+  `pppoe.set_credentials` (wizard) still has its own keyfile writer.
+
+### Not covered: the other entities that act on the host
+
+These still reach the agent through MQTT discovery entities, so any Home Assistant user can use
+them. Closing one the same way means an `admin` action here, an admin-only action in
+`nivuus_wizard`, a card that calls it, and one more denied topic on the broker.
+
+| Entity | Topic under `system_agent/<id>/` | Effect on the host |
+|---|---|---|
+| button per systemd unit | `systemd_services/<unit>/restart` | restarts the unit (firewalld, NetworkManager, docker, hostapd…) |
+| 3 buttons per VM | `vm_manager/<vm>/command` (`START`, `STOP`, `RESTART`) | starts, shuts down or restarts a virtual machine |
+| `update` entity | `apt_updates/apt/command` (`INSTALL`) | upgrades the host's packages |
+| `update` entity per container | `docker_updates/<service>/command` (`INSTALL`) | pulls and recreates a container |
+| button | `ups_monitor/command/battery_test` | starts a UPS battery test |
+| switch | the guest VPN's `…/set` | sends the guest network through the VPN, or straight out |
+| button | `hostapd_manager/command/reload_hostapd` | every Wi-Fi client re-associates |
+| button | `pppoe_credentials/command/test_connection` | reads whether the link is active; changes nothing |
+
+Once the broker denials are in place, the `text`, `select` and `button` entities of the three
+forms still exist in Home Assistant and do nothing when used from it (the broker drops the
+publish without an error). Whether the agent should stop declaring them is the owner's call.
+
+## History: the options looked at on 2026-11-16
+
+The second one below was chosen.
+
 
 - **Broker ACLs** (`home-manager/hooks/mqtt_accounts.py`, Dynamic Security). Already as tight
   as they can be per client: only the `home-assistant` and `system-agent` roles (and the

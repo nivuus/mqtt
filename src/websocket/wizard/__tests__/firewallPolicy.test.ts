@@ -34,7 +34,7 @@ describe('wizard firewall actions', () => {
   });
 
   it('refuses to add a forward on a zone without interface', async () => {
-    await expect(run('firewall', 'add_forward', { port: '80', toAddr: '192.168.3.2', toPort: '80', zone: 'trusted' }))
+    await expect(run('firewall', 'add_forward', { port: '80', toAddr: '192.0.2.10', toPort: '80', zone: 'trusted' }))
       .rejects.toThrow('zone-inactive');
     expect(host.changes).toEqual([]);
   });

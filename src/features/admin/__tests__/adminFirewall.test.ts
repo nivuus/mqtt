@@ -56,7 +56,7 @@ afterEach(async () => {
 });
 
 const SSH = { kind: 'service', service: 'ssh' };
-const FORWARD = { kind: 'forward', port: '3389', protocol: 'tcp', toaddr: '192.168.3.2', toport: '3389' };
+const FORWARD = { kind: 'forward', port: '3389', protocol: 'tcp', toaddr: '192.0.2.10', toport: '3389' };
 
 describe('admin.firewall_rule', () => {
   it.each([

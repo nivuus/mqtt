@@ -2,31 +2,42 @@
 // style of Home Assistant's settings dialogs: labelled fields, Cancel / Save,
 // a Delete on the left, and the confirmation inline in the card.
 //
-// Values stay in the card until the person saves. Saving writes the changed
-// fields (`text.set_value`, `select.select_option`) in order, then presses the
-// form's button entity: the agent stages each field as it arrives and acts on
-// the button, so nothing reaches the system half-typed.
+// Values stay in the card until the person saves. The entities are read, never
+// written: they give each field its current value and a select its options.
+// Saving calls the admin-only actions of the `nivuus_wizard` integration
+// (admin-service.js): Home Assistant checks that the user is an administrator,
+// the agent applies the change and answers, and the card words the answer. A
+// user who is not an administrator sees the form disabled and is told why.
 //
 // Config:
 //   title, icon
 //   mode: 'edit' (Save enabled once a field changed) | 'add' (enabled once required fields are filled)
-//   fields: [{ entity, label, required?, optionLabels? }]  text.* -> input (password masked), select.* -> select
-//   submit: { entity, label, icon?, confirm? }    button pressed after the fields are written
-//   remove?: { entity, label, confirm }           destructive button, always confirmed
-//   extra?: [{ entity, label, icon?, confirm? }]  other buttons (e.g. "Test connection")
-//   status?: entity                               the agent's last-action sensor, shown as written after a press
+//   fields: [{ entity, label, key, required?, optionLabels?, always?, omitEmpty?, service? }]
+//           text.* -> input (password masked), select.* -> select; `key` names the value in the action's data;
+//           `service: { name, data }` gives a field its own action (one call per changed field)
+//   submit: { service?, data?, dataFrom?, label, icon?, confirm?, done }   see plannedCalls(); `done`: i18n key of the success text
+//   remove?: { service, data?, dataFrom?, label, confirm, done }           destructive action, always confirmed
+//   extra?: [{ entity, label, icon?, confirm? }]  button entities that change nothing (e.g. "Test connection")
+//   status?: entity                               the agent's last-action sensor, shown after an `extra` press
 
 import { el, button, field, select, STYLE } from './dom.js';
 import { makeTranslator, languageOf } from '../i18n/index.js';
+import { actionData, callAdmin, errorText, isAdmin, plannedCalls } from './admin-service.js';
 
 export const FORM_CARD_TYPE = 'custom:nivuus-form-card';
 const TAG = 'nivuus-form-card';
 const EMPTY = new Set(['unknown', 'unavailable']);
 
+/** The success text of an action; `.restarted` / `.inactive` when the agent says which. */
+export function doneKey(done, result) {
+  return typeof result?.restarted === 'boolean' ? `${done}.${result.restarted ? 'restarted' : 'inactive'}` : done;
+}
+
 function defineCard() {
   class FormCard extends HTMLElement {
     setConfig(config) {
-      if (!Array.isArray(config.fields) || !config.submit?.entity) throw new Error('fields and submit.entity are required');
+      if (!Array.isArray(config.fields) || !config.submit) throw new Error('fields and submit are required');
+      if (!config.submit.service && !config.fields.some((f) => f.service)) throw new Error('submit.service or a field service is required');
       this._config = config;
       this._values = {};
       this._dirty = new Set();
@@ -74,6 +85,8 @@ function defineCard() {
         grid.append(field(f.label, this._control(f)));
       }
       card.append(el('div', { className: 'body' }, grid));
+      // Said before anything is typed; Home Assistant refuses the action in any case.
+      if (!isAdmin(this._hass)) card.append(el('div', { className: 'status error', role: 'status', textContent: this._t('admin.adminOnly') }));
       card.append(this._confirm ? this._confirmBar() : this._actions());
       this._statusNode = el('div');
       card.append(this._statusNode);
@@ -122,8 +135,8 @@ function defineCard() {
       const { submit, remove, extra = [] } = this._config;
       const t = this._t;
       const bar = el('div', { className: 'actions' });
-      if (remove?.entity && this._hass.states[remove.entity]) {
-        bar.append(button(remove.label, () => this._ask({ ...remove, danger: true }), { kind: 'danger', iconName: 'mdi:delete' }));
+      if (remove?.service) {
+        bar.append(button(remove.label, () => this._ask({ ...remove, danger: true }), { kind: 'danger', iconName: 'mdi:delete', disabled: !isAdmin(this._hass) }));
       }
       for (const x of extra) if (this._hass.states[x.entity]) bar.append(button(x.label, () => this._ask(x), { iconName: x.icon }));
       bar.append(el('span', { className: 'spacer' }));
@@ -152,7 +165,7 @@ function defineCard() {
 
     _refreshButtons() {
       if (!this._submitBtn) return;
-      this._submitBtn.disabled = this._busy || !this._ready();
+      this._submitBtn.disabled = this._busy || !this._ready() || !isAdmin(this._hass);
       this._cancelBtn.hidden = this._dirty.size === 0;
     }
 
@@ -176,24 +189,26 @@ function defineCard() {
       this._busy = true;
       this._outcome = { kind: 'pending', text: t('form.working') };
       this._render();
-      const statusBefore = this._hass.states[this._config.status]?.last_updated;
+      const stateOf = (entity) => this._stateValue(entity);
       try {
-        if (action.submit) {
-          const { mode = 'edit', fields } = this._config;
-          for (const f of fields) {
-            if (!this._hass.states[f.entity]) continue;
-            if (mode === 'edit' && !this._dirty.has(f.entity)) continue;
-            const value = this._values[f.entity] ?? '';
-            if (f.entity.startsWith('select.')) await this._hass.callService('select', 'select_option', { entity_id: f.entity, option: value });
-            else await this._hass.callService('text', 'set_value', { entity_id: f.entity, value });
-          }
+        if (action.entity) {
+          // An `extra` button: the agent reports on its last-action sensor.
+          this._statusBefore = this._hass.states[this._config.status]?.last_updated;
+          await this._hass.callService('button', 'press', { entity_id: action.entity });
+          this._outcome = { kind: 'pending', text: t('form.sent') };
+        } else {
+          const present = { ...this._config, fields: this._config.fields.filter((f) => this._hass.states[f.entity]) };
+          const calls = action.submit
+            ? plannedCalls(present, this._values, this._dirty, stateOf)
+            : [{ service: action.service, data: actionData(action, stateOf) }];
+          let result = {};
+          for (const call of calls) result = await callAdmin(this._hass, call.service, call.data);
+          this._dirty.clear();
+          for (const f of this._config.fields) this._values[f.entity] = this._stateValue(f.entity);
+          this._outcome = { kind: 'ok', text: t(doneKey(action.done, result)) };
         }
-        await this._hass.callService('button', 'press', { entity_id: action.entity });
-        this._dirty.clear();
-        this._statusBefore = statusBefore;
-        this._outcome = { kind: 'pending', text: t('form.sent') };
       } catch (err) {
-        this._outcome = { kind: 'error', text: t('form.failed', { error: err?.message ?? String(err) }) };
+        this._outcome = { kind: 'error', text: errorText(t, this._hass, err) };
       }
       this._busy = false;
       this._render();

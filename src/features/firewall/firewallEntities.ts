@@ -31,6 +31,8 @@ export function interfaceZoneSelect(feature: string, topic: Topic, iface: string
       name: `Network Firewall ${iface} Zone Select`,
       command_topic: topic(`${feature}/${iface}_zone_select/set`),
       state_topic: topic(`${feature}/${iface}_zone_select/state`),
+      // Carries the interface's real name: the entity id only holds a legal-character rendering of it.
+      json_attributes_topic: topic(`${feature}/${iface}_zone_select/attributes`),
       icon: 'mdi:network',
       entity_category: 'config' as 'config',
       options: zones,

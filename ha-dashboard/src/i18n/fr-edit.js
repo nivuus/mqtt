@@ -16,7 +16,6 @@ export default {
   'zone.kind.service': 'Service',
   'zone.kind.port': 'Port',
   'zone.kind.forward': 'Redirection de port',
-  'zone.noAgent': 'L’agent n’a pas encore publié son adresse de commande : il doit être mis à jour.',
   'zone.done.add': '{rule} ajouté. Actif tout de suite et conservé au redémarrage.',
   'zone.done.remove': '{rule} retiré. Effectif tout de suite et après un redémarrage.',
   'zone.failed.invalid': 'L’agent a refusé {rule} : {detail} invalide.',

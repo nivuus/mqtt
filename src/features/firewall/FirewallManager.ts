@@ -144,6 +144,7 @@ export class FirewallManager extends BaseFeature {
           this.interfaceZoneMap.set(iface, currentZone);
           await this.publishSpecs(interfaceZoneSelect(feature, topic, iface, this.availableZones));
           await this.publishState(`${this.featureName}/${iface}_zone_select/state`, currentZone, true);
+          await this.publishAttributes(`${this.featureName}/${iface}_zone_select/attributes`, { interface: iface }, true);
         }
       }
 
