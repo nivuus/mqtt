@@ -16,7 +16,8 @@ export type FeatureName =
   | 'vm'
   | 'system'
   | 'wizard'
-  | 'vpn';
+  | 'vpn'
+  | 'admin';
 
 // Actions per feature
 export interface FeatureActions {
@@ -28,6 +29,7 @@ export interface FeatureActions {
   system: 'check_updates' | 'get_status' | 'get_info';
   wizard: 'get_state' | 'set_step' | 'complete' | 'reset';
   vpn: 'import_profile' | 'get_status';
+  admin: 'firewall_rule' | 'interface_zone' | 'wifi_create' | 'wifi_update' | 'wifi_delete' | 'pppoe_credentials';
 }
 
 /**

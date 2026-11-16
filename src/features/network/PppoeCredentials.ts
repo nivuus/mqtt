@@ -18,6 +18,15 @@ const DEFAULT_CHAP_SECRETS_PATH = '/etc/ppp/chap-secrets';
 const DEFAULT_PAP_SECRETS_PATH = '/etc/ppp/pap-secrets';
 const DEFAULT_NMCONNECTION_PATH = '/etc/NetworkManager/system-connections/pppoe-enp6s0.835.nmconnection';
 
+/**
+ * What saving the credentials answers. `invalid`: refused before anything was written
+ * (`detail`: `username` or `characters`); `save`: the host's own message in `detail`.
+ * `restarted` tells whether the connection was active and has been re-activated.
+ */
+export type PppoeResult =
+  | { ok: true; restarted: boolean }
+  | { ok: false; failed: 'invalid' | 'save'; detail: string };
+
 export class PppoeCredentials extends BaseFeature {
   protected featureConfig: PppoeCredentialsFeatureConfig;
 
@@ -272,46 +281,62 @@ export class PppoeCredentials extends BaseFeature {
     }
   }
 
+  /** The Save button: applies the staged form. */
   private async handleSaveCredentialsAction(): Promise<void> {
-    try {
-      await this.publishState(`${this.featureName}/last_action/state`, 'Saving credentials...', true);
+    // The values typed in Home Assistant, kept as they arrived. They used to
+    // be read back with mosquitto_sub, which put the broker password on a
+    // command line any local user could list.
+    const result = await this.changeCredentials(this.form.username, this.form.password);
+    if (result.ok) this.form.password = '';
+  }
 
-      // The values typed in Home Assistant, kept as they arrived. They used to
-      // be read back with mosquitto_sub, which put the broker password on a
-      // command line any local user could list.
-      const newUsername = this.form.username.trim();
-      const newPassword = this.form.password.trim();
+  /**
+   * Saves the PPPoE user name, and the password when one is given (empty: keep the stored
+   * one), for whichever channel asks: the form entities' Save button or the admin
+   * WebSocket action. The outcome is also published on the last-action sensor.
+   */
+  public async changeCredentials(username: string, password: string): Promise<PppoeResult> {
+    const report = (text: string) => this.publishState(`${this.featureName}/last_action/state`, text, true);
+    try {
+      await report('Saving credentials...');
+
+      const newUsername = username.trim();
+      const newPassword = password.trim();
 
       if (!newUsername) {
-        await this.publishState(`${this.featureName}/last_action/state`, 'Error: Username required', true);
-        return;
+        await report('Error: Username required');
+        return { ok: false, failed: 'invalid', detail: 'username' };
       }
 
       // Credentials are written verbatim into an INI file line — reject values
       // containing control characters (newlines, etc.) that would corrupt it.
       if (!Validators.isConfigSafeLine(newUsername) || !Validators.isConfigSafeLine(newPassword)) {
         rejectInvalid('pppoe_credentials', newUsername, this.featureName);
-        await this.publishState(`${this.featureName}/last_action/state`, 'Error: Invalid characters in credentials', true);
-        return;
+        await report('Error: Invalid characters in credentials');
+        return { ok: false, failed: 'invalid', detail: 'characters' };
       }
 
       const nmPath = this.featureConfig.nmconnection_path || DEFAULT_NMCONNECTION_PATH;
       const outcome = await saveCredentials(nmPath, newUsername, newPassword || undefined);
       if (!outcome.ok) {
         logger.error(`Saving PPPoE credentials for ${this.featureName} failed: ${outcome.error}`);
-        await this.publishState(`${this.featureName}/last_action/state`, `Error: ${outcome.error}`, true);
-        return;
+        await report(`Error: ${outcome.error}`);
+        return { ok: false, failed: 'save', detail: outcome.error };
       }
-      this.form.password = '';
-      await this.publishState(`${this.featureName}/last_action/state`, outcome.restarted
+      // Both channels show the saved user name from here on.
+      this.form.username = newUsername;
+      await this.publishTextState(`${this.featureName}/username_input/state`, newUsername);
+      await report(outcome.restarted
         ? 'Credentials saved; connection restarted'
-        : 'Credentials saved; the connection is inactive and was left down', true);
+        : 'Credentials saved; the connection is inactive and was left down');
       logger.info(`PPPoE credentials updated in ${nmPath}`);
+      return { ok: true, restarted: outcome.restarted };
 
     } catch (error: any) {
       const errorMessage = error.message || 'Unknown error during credential save';
       logger.error(`Error saving PPPoE credentials for ${this.featureName}:`, errorMessage);
-      await this.publishState(`${this.featureName}/last_action/state`, `Error: ${errorMessage}`, true);
+      await report(`Error: ${errorMessage}`);
+      return { ok: false, failed: 'save', detail: errorMessage };
     }
   }
 
