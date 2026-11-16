@@ -60,6 +60,13 @@ firewall last-action sensor) and words the agent's structured answer itself.
 The Wi-Fi and PPPoE answers are the agent's English free text, shown as they
 are: no translation keys exist for them yet.
 
+**Admin-only is visibility, not authorization.** Hiding the dashboard from
+non-admin users does not keep them from the services it calls: the agent cannot
+tell who published a command. The agent itself refuses to add a rule to a zone
+it cannot prove local, or to move an uplink (the zone card words the refusal),
+and password fields are write-only: they always show empty, and an empty field
+keeps the stored value. See `docs/claude/command-security.md`.
+
 **Language.** The dashboard's own words come from `src/i18n/`. Entity states,
 numbers, units and relative times are formatted by Home Assistant in the user's
 language and locale. Missing today: a dictionary for any language other than

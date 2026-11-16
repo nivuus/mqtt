@@ -32,10 +32,16 @@ export interface RuleResult {
   op?: RuleOp;
   zone?: string;
   rule?: Rule;
-  /** `invalid`: refused before any change; `permanent`/`runtime`: which write failed. */
-  failed?: 'invalid' | 'permanent' | 'runtime';
-  /** firewalld's own message (e.g. ALREADY_ENABLED), or the field that failed validation. */
+  /**
+   * `invalid`: malformed, refused before any change; `refused`: well-formed, but it would
+   * open a zone that is not proven local (localZones.ts); `permanent`/`runtime`: which
+   * write failed.
+   */
+  failed?: 'invalid' | 'refused' | 'permanent' | 'runtime';
+  /** firewalld's own message (e.g. ALREADY_ENABLED), the field that failed validation, or the refusal's reason code. */
   detail?: string;
+  /** With `refused`: the interface that keeps the zone from being proven local. */
+  interface?: string;
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;

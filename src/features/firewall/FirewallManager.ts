@@ -9,6 +9,9 @@ import { zonePortForwards, zoneServices, zonePorts, zoneMasquerade, parseActiveZ
 import { EntitySpec, interfaceZoneSensor, interfaceZoneSelect, zoneEntities } from './firewallEntities';
 import { controlEntities, RETIRED_FORM_ENTITIES } from './firewallFormEntities';
 import { parseRuleCommand, applyRule, moveInterface, RuleResult } from './firewallRules';
+import { Exposure, ExposureView, readExposure } from './localZones';
+
+type Refusal = Pick<RuleResult, 'ok' | 'failed' | 'detail' | 'interface'>;
 
 interface FirewallManagerFeatureConfig extends FeatureConfig {
   // Future config options for firewall management
@@ -34,7 +37,7 @@ export class FirewallManager extends BaseFeature {
     const allInputsTopic = this.prefixTopic(`${this.featureName}/+/set`);
     await this.mqttClient.subscribe(allInputsTopic);
 
-    this.listenToMessages(this.handleMqttMessage.bind(this));
+    this.listenToCommands(this.handleMqttMessage.bind(this));
   }
 
   private async handleMqttMessage(topic: string, payload: Buffer): Promise<void> {
@@ -49,20 +52,46 @@ export class FirewallManager extends BaseFeature {
     if (match) await this.handleInterfaceZoneChange(match[1], message);
   }
 
-  /** Adds or removes one service, port or forward in one zone (see firewallRules.ts). */
+  /**
+   * Why a change is refused, or null when `check` finds only local networks. Whoever can
+   * publish on the command topics reaches these handlers (the dashboard being admin-only
+   * hides them, it does not guard them), so what one message may open is decided here,
+   * from the host's own interfaces and routes, read when the command arrives.
+   */
+  private async refusal(check: (view: ExposureView) => Exposure): Promise<Refusal | null> {
+    let exposure: Exposure;
+    try {
+      exposure = check(await readExposure());
+    } catch (error: any) {
+      logger.error(`[${this.featureName}] Cannot tell local zones from exposed ones: ${error.message}`);
+      exposure = { local: false, reason: 'network-unreadable' };
+    }
+    if (exposure.local) return null;
+    logger.warn(`[${this.featureName}] Refused (${exposure.reason}${exposure.interface ? `, ${exposure.interface}` : ''})`);
+    return { ok: false, failed: 'refused', detail: exposure.reason, ...(exposure.interface && { interface: exposure.interface }) };
+  }
+
+  /**
+   * Adds or removes one service, port or forward in one zone (see firewallRules.ts).
+   * A rule is only added to a zone proven local; removing one closes, and is allowed anywhere.
+   */
   private async handleRuleCommand(message: string): Promise<void> {
     const parsed = parseRuleCommand(message, this.availableZones);
-    let result: RuleResult;
     if ('error' in parsed) {
       rejectInvalid('rule', parsed.error, this.featureName);
-      result = { id: parsed.id, ok: false, failed: 'invalid', detail: parsed.error };
-    } else {
-      logger.info(`Firewall rule: ${parsed.op} ${JSON.stringify(parsed.rule)} in zone ${parsed.zone}`);
-      result = await applyRule(parsed);
-      if (!result.ok) logger.error(`Firewall rule change failed (${result.failed}): ${result.detail}`);
-      // The zone's lists reach Home Assistant before the answer does.
-      await this.publishZone(parsed.zone).catch((error) => logger.error(`Error refreshing zone ${parsed.zone}:`, error));
+      await this.publishLastAction({ id: parsed.id, ok: false, failed: 'invalid', detail: parsed.error });
+      return;
     }
+    logger.info(`Firewall rule: ${parsed.op} ${JSON.stringify(parsed.rule)} in zone ${parsed.zone}`);
+    const refusal = parsed.op === 'add' ? await this.refusal((view) => view.zone(parsed.zone)) : null;
+    if (refusal) {
+      await this.publishLastAction({ ...parsed, ...refusal });
+      return;
+    }
+    const result = await applyRule(parsed);
+    if (!result.ok) logger.error(`Firewall rule change failed (${result.failed}): ${result.detail}`);
+    // The zone's lists reach Home Assistant before the answer does.
+    await this.publishZone(parsed.zone).catch((error) => logger.error(`Error refreshing zone ${parsed.zone}:`, error));
     await this.publishLastAction(result);
   }
 
@@ -94,6 +123,19 @@ export class FirewallManager extends BaseFeature {
       }
 
       logger.info(`Moving interface ${interfaceName} from ${oldZone} to ${newZone}`);
+
+      // Only between local zones: the interface must be local, and so must everything
+      // the destination already holds. An uplink never moves, nothing moves next to one,
+      // nor into a zone without interface (an accept-all `trusted` is one).
+      const refusal = await this.refusal((view) => {
+        const moved = view.iface(interfaceName);
+        return moved.local ? view.zone(newZone) : moved;
+      });
+      if (refusal) {
+        await this.publishState(`${this.featureName}/${interfaceName}_zone_select/state`, oldZone, true);
+        await this.publishLastAction({ id: '', ...refusal });
+        return;
+      }
 
       const outcome = await moveInterface(interfaceName, newZone);
       if (!outcome.ok) {

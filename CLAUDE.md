@@ -248,8 +248,9 @@ validation), `hostapdConfigText.ts` (pure text edits of one radio file, unit-tes
 - Delete removes the whole `bss=` section; a radio's main network cannot be deleted.
 - SSID limit is 32 **bytes** (UTF-8), not characters; SAE passwords may use any script, WPA2
   and mixed-mode passphrases must be 8-63 printable ASCII (802.11i).
-- Known issues left open on purpose: `docs/claude/wifi-known-issues.md` (world-readable files
-  after an HA change; passwords in retained MQTT states).
+- **Passphrases are write-only**: the password state is always the retained `{"value":""}`; a typed
+  one is staged, never echoed; empty = keep the stored one (`docs/claude/command-security.md`).
+- Known issue left open on purpose: `docs/claude/wifi-known-issues.md` (world-readable files after an HA change).
 - Config paths: `/etc/hostapd/2.4Ghz.conf` and `/etc/hostapd/5Ghz.conf`.
 
 ### PPPoE Credentials Management (`src/features/network/PppoeCredentials.ts`)
@@ -281,9 +282,11 @@ validation), `hostapdConfigText.ts` (pure text edits of one radio file, unit-tes
   `{id, op: add|remove, zone, rule: {kind: service|port|forward, ...}}`, validated, then written
   `--permanent` and at runtime, **never `--reload`** (a live reload cut the LAN on 2026-11-09).
   Exit codes are checked. The answer is the last-action sensor: state `ready|ok|error`, attributes
-  `{command_topic, result: {id, ok, failed?: invalid|permanent|runtime, detail?}}`; the dashboard's
-  zone editor words it. Only the changed zone is re-read before answering. Interface moves use
-  `--change-interface` the same way; the wizard handlers share these functions.
+  `{command_topic, result: {id, ok, failed?: invalid|refused|permanent|runtime, detail?, interface?}}`;
+  the dashboard's zone editor words it. Only the changed zone is re-read before answering. Interface
+  moves use `--change-interface` the same way; the wizard handlers share these functions.
+- **What one message may open** ([docs/claude/command-security.md](docs/claude/command-security.md)): a rule is
+  added only to a zone proven local from `ip -j` (`localZones.ts`), an interface moves only between such zones.
 - The global port/service and forward forms were withdrawn on 2026-11-10 (`RETIRED_FORM_ENTITIES`).
 - **Zone detail sensors** per active zone: forwards, services, ports (count + list attribute),
   masquerade (`--query-masquerade`: exit 1 = no, declared with `answerExitCodes`).
@@ -359,6 +362,8 @@ findings and the firewalld incident: [docs/claude/guest-vpn-host-notes.md](docs/
 - MQTT message handlers are registered with `listenToMessages()`, which `stop()` removes. A raw
   `mqttClient.on('message')` in `setup()` adds one more handler at every restart, so each command ran
   once per reconnection. A handler that throws or rejects is logged there; it no longer exits the agent.
+- **Command handlers use `listenToCommands()`**, which drops retained messages (the broker replays
+  them on every reconnection); `listenToMessages()` is only for retained state (discovery configs).
 - `MqttClient.publish` / `subscribe` are promise-only (no callbacks). `subscribe` rejects while
   disconnected: always `await` it (in `setup()`, a failure is logged by `start()` and the next
   connection restarts the feature). `publish` resolves while disconnected and queues retained messages.
@@ -367,11 +372,11 @@ findings and the firewalld incident: [docs/claude/guest-vpn-host-notes.md](docs/
   through `numericState()`. HA maps only `None` to unknown: `'unknown'` or `'unavailable'` on a sensor
   with a unit is rejected as non-numeric and logged at every publish.
 - Publish states AFTER publishing discovery entities
-- Use `mode: 'password'` for password fields: they stay editable, masked on screen
+- Use `mode: 'password'` for password fields; it only masks the display, so never publish a secret as state
 
 **MQTT message handling:**
 - Store pending changes in memory until "Apply" button is pressed
-- Echo back state changes immediately for UI responsiveness
+- Echo back state changes immediately for UI responsiveness (never a secret)
 - Use atomic file operations: backup → temp → move → reload service
 
 **Error handling:**
