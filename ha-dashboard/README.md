@@ -53,12 +53,21 @@ browser, so the section follows the server live. The all-clear note uses
 
 **Editing.** Add / edit / delete blocks look like Home Assistant's settings
 dialogs, with confirmations inline in the card. A form card keeps its values
-until Save, then writes the changed fields (`text.set_value`,
-`select.select_option`) in order and presses the agent's button. The zone card
-publishes one JSON command per rule (`mqtt.publish` to the topic carried by the
-firewall last-action sensor) and words the agent's structured answer itself.
-The Wi-Fi and PPPoE answers are the agent's English free text, shown as they
-are: no translation keys exist for them yet.
+until Save, then calls one action with what changed; the zone card calls one
+action per rule. Both word the agent's structured answer themselves.
+
+**Changes are admin-only actions, not MQTT.** The edit cards (`src/edit/`) save
+through the actions of the `nivuus_wizard` integration (`nivuus/home-manager`):
+firewall rules, interface zones, Wi-Fi networks, PPPoE credentials. Home
+Assistant refuses them to a user who is not an administrator, and the broker no
+longer lets Home Assistant publish the agent's command topics for those changes,
+so hiding the dashboard is no longer what protects them. The cards read the
+agent's `text` and `select` entities for current values and options and never
+write them; a user who is not an administrator sees the forms disabled, with the
+reason. The integration must be installed and set up, or the cards say it is
+missing. Refusals and outcomes are worded from `src/i18n/*-admin.js`; the
+service restarts, VM, update and UPS buttons still go through MQTT entities
+(`docs/claude/command-security.md`, section 4).
 
 **Language.** The dashboard's own words come from `src/i18n/`. Entity states,
 numbers, units and relative times are formatted by Home Assistant in the user's

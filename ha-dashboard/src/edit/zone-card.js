@@ -2,15 +2,17 @@
 // and port forwards as lists with a Delete on each line, then an "Add a rule"
 // form. Deleting asks for confirmation on the line itself.
 //
-// Changes go to the agent's JSON command topic (`mqtt.publish`), whose address
-// the last-action sensor carries. The agent writes the permanent and runtime
-// configuration without reloading firewalld, then answers on the same sensor
-// with the command's id; the card words the answer in the user's language.
+// Changes go through the admin-only actions of the `nivuus_wizard` integration
+// (admin-service.js): Home Assistant checks that the user is an administrator,
+// then the agent writes the permanent and runtime configuration without
+// reloading firewalld and answers; the card words the answer in the user's
+// language.
 //
-// Config: zone, interfaces: [name], otherInterfaces: count, services, ports, forwards, masquerade, lastAction (entity ids)
+// Config: zone, interfaces: [name], otherInterfaces: count, services, ports, forwards, masquerade (entity ids)
 
 import { el, button, field, select, STYLE } from './dom.js';
 import { makeTranslator, languageOf } from '../i18n/index.js';
+import { agentFailure, callAdmin, errorText, isAdmin, ruleData } from './admin-service.js';
 
 export const ZONE_CARD_TYPE = 'custom:nivuus-zone-card';
 const TAG = 'nivuus-zone-card';
@@ -21,9 +23,7 @@ const SERVICE = '^[A-Za-z0-9][A-Za-z0-9_.+\\-]*$';
 const IPV4 = '^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$';
 const PROTOCOLS = ['tcp', 'udp', 'sctp', 'dccp'];
 
-const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-
-/** The rule a list line stands for, as the agent's command expects it. */
+/** The rule a list line stands for, as the agent names it. */
 export function ruleOf(kind, item) {
   if (kind === 'service') return { kind, service: item };
   if (kind === 'port') {
@@ -40,6 +40,18 @@ export function ruleText(rule) {
   return `${rule.port}/${rule.protocol} → ${rule.toaddr}:${rule.toport}`;
 }
 
+/**
+ * The agent's refusal or failure, worded. `invalid` names the refused field by its code
+ * and `refused` the reason the zone is not proven local, with the interface in the way;
+ * firewalld's own message is shown as it is.
+ */
+export function failureText(t, result, rule) {
+  let detail = result.detail ?? '';
+  if (result.failed === 'invalid') detail = t(`zone.field.${result.detail}`);
+  if (result.failed === 'refused') detail = t(`zone.reason.${result.detail}`, { iface: result.interface ?? '' });
+  return t(`zone.failed.${result.failed}`, { rule, detail });
+}
+
 function defineCard() {
   class ZoneCard extends HTMLElement {
     setConfig(config) {
@@ -48,7 +60,7 @@ function defineCard() {
       this._kind = 'service';
       this._draft = { protocol: 'tcp' };
       this._confirm = null; // text of the line awaiting confirmation
-      this._sent = null; // { id, rule, op }
+      this._sent = false; // a change is on its way
       this._outcome = null;
       this._signature = undefined;
     }
@@ -63,7 +75,6 @@ function defineCard() {
         this._signature = signature;
         this._renderLists();
       }
-      this._readAnswer();
     }
 
     getCardSize() { return 6; }
@@ -180,42 +191,32 @@ function defineCard() {
 
     async _send(op, rule) {
       const t = this._t;
-      const topic = this._hass.states[this._config.lastAction]?.attributes?.command_topic;
+      const text = ruleText(rule);
       this._confirm = null;
-      if (!topic) {
-        this._show('error', t('zone.noAgent'));
+      if (!isAdmin(this._hass)) {
+        this._show('error', t('admin.adminOnly'));
+        this._renderLists();
         return;
       }
-      const id = newId();
-      this._sent = { id, op, rule };
+      this._sent = true;
       this._show('pending', t('form.working'));
       this._refreshAdd();
-      try {
-        await this._hass.callService('mqtt', 'publish', { topic, payload: JSON.stringify({ id, op, zone: this._config.zone, rule }) });
-      } catch (err) {
-        this._sent = null;
-        this._show('error', t('form.failed', { error: err?.message ?? String(err) }));
-        this._refreshAdd();
-      }
       this._renderLists();
-    }
-
-    /** The agent answers on the last-action sensor with the id it was sent. */
-    _readAnswer() {
-      const result = this._attr(this._config.lastAction, 'result');
-      if (!this._sent || result?.id !== this._sent.id) return;
-      const t = this._t;
-      const text = ruleText(this._sent.rule);
-      if (result.ok) {
-        this._show('ok', t(`zone.done.${this._sent.op}`, { rule: text }));
-        if (this._sent.op === 'add') this._draft = { protocol: this._draft.protocol };
-        this._renderAdd();
-      } else {
-        // `invalid` names the refused field by its code; firewalld's own message is shown as it is.
-        const detail = result.failed === 'invalid' ? t(`zone.field.${result.detail}`) : result.detail ?? '';
-        this._show('error', t(`zone.failed.${result.failed}`, { rule: text, detail }));
+      try {
+        await callAdmin(this._hass, op === 'add' ? 'add_firewall_rule' : 'remove_firewall_rule',
+          { zone: this._config.zone, ...ruleData(rule) });
+        this._show('ok', t(`zone.done.${op}`, { rule: text }));
+        if (op === 'add') {
+          this._draft = { protocol: this._draft.protocol };
+          this._renderAdd();
+        }
+      } catch (err) {
+        const failure = agentFailure(err);
+        // The zone's own wording when the agent refused the rule; anything else is the action's.
+        const known = failure && ['invalid', 'refused', 'permanent', 'runtime'].includes(failure.failed);
+        this._show('error', known ? failureText(t, failure, text) : errorText(t, this._hass, err));
       }
-      this._sent = null;
+      this._sent = false;
       this._refreshAdd();
       this._renderLists();
     }

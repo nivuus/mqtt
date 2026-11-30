@@ -1,7 +1,7 @@
 # Command line
 
-The agent binary doubles as a small client. `src/index.ts` looks at the first positional
-argument: `alert` or `event` runs the CLI and exits, anything else starts the agent.
+The agent binary doubles as a small client: `mqtt-system-agent event ...` publishes one event
+and exits.
 
 ```
 mqtt-system-agent [--config <path>] event <type> [options]
@@ -46,10 +46,7 @@ mqtt-system-agent --config /opt/mqtt-system-agent/config/agent.yaml \
 The sensor state is the event `type`; the other fields are its attributes. See
 [ALERTS.md](ALERTS.md).
 
-## `alert`
+## Other commands
 
-`alert` is recognised by `src/index.ts` and sent to the CLI dispatcher, but
-`src/cli/index.ts` handles `event` only and rejects anything else with
-`Unknown CLI command: alert. Only 'event' is supported.` (exit status 1). A sender class exists
-(`src/cli/AlertSender.ts`: `--message`, `--level`/`--severity`, `--id`) but is not wired in, so
-the `alert` command does not work today.
+`event` is the only CLI command: `mqtt-system-agent alert` exits with status 1. Alerts come
+from the features themselves (see [ALERTS.md](ALERTS.md)).

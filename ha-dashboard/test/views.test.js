@@ -71,22 +71,53 @@ test('every press that interrupts something asks first', () => {
   }
 });
 
-test('every edit form confirms a press that interrupts something', () => {
+test('every edit form saves through an admin-only action, with a confirmation and an outcome', () => {
+  const actions = new Set();
   for (const { key } of VIEWS) {
     for (const [node] of walk(buildView(key, ctx()))) {
       if (node?.type !== 'custom:nivuus-form-card') continue;
-      if (node.remove) assert.ok(node.remove.confirm, `no confirmation on ${node.remove.entity}`);
-      if (/apply|add_hotspot|save/.test(node.submit.entity)) assert.ok(node.submit.confirm, `no confirmation on ${node.submit.entity}`);
-      for (const f of node.fields) assert.match(f.entity, /^(text|select)\./, `${f.entity} is not an input`);
+      for (const action of [node.submit, node.remove].filter(Boolean)) {
+        assert.equal(action.entity, undefined, `${node.title}: an action still presses ${action.entity}`);
+        assert.ok(action.confirm, `${node.title}: no confirmation`);
+        assert.match(action.done, /^admin\.done\./, `${node.title}: no outcome text`);
+        if (action.service) actions.add(action.service);
+      }
+      assert.ok(node.submit.service || node.fields.every((f) => f.service), `${node.title}: Save calls nothing`);
+      for (const f of node.fields) {
+        assert.match(f.entity, /^(text|select)\./, `${f.entity} is not an input`);
+        assert.ok(f.key, `${f.entity} has no place in the action's data`);
+        if (f.service) actions.add(f.service.name);
+      }
+      // What is left to a button press changes nothing on the host.
+      for (const x of node.extra ?? []) assert.match(x.entity, /test_(pppoe_)?connection/, `${x.entity} is pressed from a form`);
+    }
+  }
+  assert.deepEqual([...actions].sort(), ['create_wifi_network', 'delete_wifi_network', 'set_interface_zone',
+    'set_pppoe_credentials', 'update_wifi_network']);
+});
+
+test('no view lets a tap reach an entity that changes the firewall, a Wi-Fi network or the PPPoE credentials', () => {
+  const admin = /zone_select|hostapd_manager_(network_\d+_|new_|add_hotspot)|pppoe_credentials_(username|password|save)/;
+  for (const { key } of VIEWS) {
+    for (const [node] of walk(buildView(key, ctx()))) {
+      const target = node?.tap_action?.target?.entity_id;
+      if (target) assert.doesNotMatch(target, admin, `${key}: a tap presses ${target}`);
+      // A table row with an entity opens its more-info dialog, where a select can be changed.
+      if (node?.type === 'custom:nivuus-table-card') {
+        for (const r of node.rows) assert.ok(!/^(select|text|button)\./.test(r.entity ?? ''), `${key}: a row opens ${r.entity}`);
+      }
     }
   }
 });
 
-test('each zone with rules or interfaces gets an editor wired to the command sensor', () => {
-  const cards = [...walk(buildView('firewall', ctx()))].map(([n]) => n).filter((n) => n?.type === 'custom:nivuus-zone-card');
+test('each zone with rules or interfaces gets an editor, and each interface a place in the move form', () => {
+  const nodes = [...walk(buildView('firewall', ctx()))].map(([n]) => n);
+  const cards = nodes.filter((n) => n?.type === 'custom:nivuus-zone-card');
   assert.deepEqual(cards.map((c) => c.zone).sort(), ['docker', 'drop', 'external', 'home', 'internal', 'public', 'trusted']);
-  for (const c of cards) assert.match(c.lastAction, /^sensor\..*last_action$/);
   assert.ok(cards.find((c) => c.zone === 'home').interfaces.includes('localBridge'));
+  const form = nodes.find((n) => n?.type === 'custom:nivuus-form-card');
+  assert.ok(form.fields.some((f) => f.service.data.interface === 'localBridge'));
+  for (const f of form.fields) assert.equal(f.service.name, 'set_interface_zone');
 });
 
 test('the overview shows the all-clear note only when no check fails', () => {

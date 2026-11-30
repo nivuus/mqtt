@@ -4,6 +4,7 @@ import { MqttClient, AgentConfig, FeatureConfig, HaDiscoveryPayload, DeviceInfo 
 import { getConfigManager } from '../config';
 import logger from '../utils/logger';
 import { discoveryTopic, toTopicSegment } from '../homeassistant/discovery/discoveryTopic';
+import type { IPublishPacket } from 'mqtt';
 
 /**
  * Abstract base class for all features.
@@ -107,10 +108,48 @@ export abstract class BaseFeature {
     logger.info(`Feature ${this.featureName} stopped.`);
   }
 
-  /** Listen to MQTT messages for as long as the feature runs; stop() removes the listener. */
-  protected listenToMessages(listener: (topic: string, payload: Buffer) => void | Promise<void>): void {
-    this.mqttClient.on('message', listener);
-    this.messageListeners.push(listener);
+  /**
+   * Listen to MQTT messages for as long as the feature runs; stop() removes the listener.
+   * A handler that throws or rejects is logged here: EventEmitter ignores the promise an
+   * async listener returns, so its rejection was unhandled and the agent exited on it,
+   * and a synchronous throw kept the next features' listeners from the message.
+   */
+  protected listenToMessages(
+    listener: (topic: string, payload: Buffer, packet?: IPublishPacket) => void | Promise<void>,
+  ): void {
+    const report = (error: unknown) =>
+      logger.error(`[${this._featureName}] MQTT message handler failed:`, error);
+    const isolated = (topic: string, payload: Buffer, packet?: IPublishPacket) => {
+      try {
+        Promise.resolve(listener(topic, payload, packet)).catch(report);
+      } catch (error) {
+        report(error);
+      }
+    };
+    this.mqttClient.on('message', isolated);
+    this.messageListeners.push(isolated);
+  }
+
+  /**
+   * Listen to command topics (a button press, a form field, an order): like
+   * listenToMessages, minus retained messages. A command is an event, never a state: the
+   * broker replays a retained one on every (re)subscription, so the agent would run it
+   * again at each start and each reconnection. Every handler that acts on the host goes
+   * through here; listenToMessages is for topics whose retained value is the point
+   * (discovery configs).
+   */
+  protected listenToCommands(
+    listener: (topic: string, payload: Buffer, packet?: IPublishPacket) => void | Promise<void>,
+  ): void {
+    const ownTree = this.prefixTopic(`${this._featureName}/`);
+    this.listenToMessages((topic, payload, packet) => {
+      if (!packet?.retain) return listener(topic, payload, packet);
+      // The listener sees every message of the client; only this feature's own tree is its business.
+      if (topic.startsWith(ownTree)) {
+        logger.warn(`[${this._featureName}] Ignoring a retained message on command topic ${topic}; `
+          + 'clear it on the broker with an empty retained publish.');
+      }
+    });
   }
 
   /**

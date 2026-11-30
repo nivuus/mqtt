@@ -22,8 +22,9 @@ mosquitto_pub -h <broker> -u <account> -P <password> -r \
 
 The event topic is also what `mqtt-system-agent event` writes to ([CLI.md](CLI.md)).
 
-Nothing in the agent itself publishes to the `<id>/alert` topic, and the `alert` CLI command is
-not functional today ([CLI.md](CLI.md#alert)); only external publishers feed the alert sensor.
+The agent publishes there itself, non-retained: `kvm_split_lock_monitor` on each split lock
+trap and `ups_monitor` on a UPS alarm (JSON with `message`, `severity`, `timestamp`, `data`).
+There is no `alert` CLI command ([CLI.md](CLI.md)).
 
 ## Automatic events (`event_monitor`)
 

@@ -3,7 +3,7 @@
 import { FeatureHandlers } from '../types';
 import { execute_argv } from '../../utils/exec';
 import { Validators } from '../../utils/validators';
-import { moveInterface } from '../../features/firewall/firewallRules';
+import { changeInterfaceZone } from '../../features/firewall/firewallChanges';
 
 export function createNetworkHandlers(): FeatureHandlers {
   return {
@@ -91,10 +91,13 @@ export function createNetworkHandlers(): FeatureHandlers {
       if (!Validators.isZone(zone)) throw new Error('Invalid zone parameter');
       if (currentZone && !Validators.isZone(currentZone)) throw new Error('Invalid currentZone parameter');
 
-      // --change-interface leaves whichever zone held it; permanent then runtime,
-      // never a live reload (see firewallRules.ts).
-      const outcome = await moveInterface(iface, zone);
-      if (!outcome.ok) throw new Error(`Failed to move interface to zone (${outcome.failed}): ${outcome.detail}`);
+      // The decision and the change are the MQTT path's own (firewallChanges.ts): only a
+      // local interface moves, to a local zone; permanent then runtime, never a live reload.
+      const outcome = await changeInterfaceZone(iface, zone, 'wizard');
+      if (!outcome.ok) {
+        const about = outcome.interface ? `, ${outcome.interface}` : '';
+        throw new Error(`Failed to move interface to zone (${outcome.failed}): ${outcome.detail}${about}`);
+      }
 
       return { success: true, interface: iface, zone };
     },
