@@ -22,4 +22,12 @@ describe('zoneMasquerade', () => {
     answer(252, 'FirewallD is not running');
     await expect(zoneMasquerade('home')).rejects.toThrow(/exit 252.*not running/);
   });
+
+  it.each([
+    ['timed out', { signal: 'SIGTERM' }],
+    ['overflowed its output', { outputLimitExceeded: true }],
+  ])('fails instead of answering "no" when firewall-cmd %s (exit code 1 too)', async (_how, ending) => {
+    mockedExec.execute_argv.mockResolvedValue({ stdout: '', stderr: '', exitCode: 1, ...ending });
+    await expect(zoneMasquerade('home')).rejects.toThrow(/query-masquerade failed/);
+  });
 });

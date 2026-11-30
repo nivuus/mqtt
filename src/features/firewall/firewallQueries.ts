@@ -4,6 +4,7 @@
 // active-zones listing. Nothing here changes the firewall.
 
 import { execute_argv } from '../../utils/exec';
+import { exitedOnItsOwn } from '../../utils/commandOutcome';
 import logger from '../../utils/logger';
 
 // Helper: Get port forwards for a specific zone
@@ -61,12 +62,13 @@ export async function zonePorts(zone: string): Promise<string[]> {
 
 /**
  * Whether a zone masquerades. `--query-masquerade` answers with its exit code:
- * 0 = yes, 1 = no; any other code (firewalld not running, unknown zone) is a failure.
+ * 0 = yes, 1 = no; any other code (firewalld not running, unknown zone) is a failure, and
+ * so is a run that did not exit on its own (timed out, overflowed), which also reports 1.
  */
 export async function zoneMasquerade(zone: string): Promise<boolean> {
   const result = await execute_argv('firewall-cmd', [`--zone=${zone}`, '--query-masquerade'], { answerExitCodes: [1] });
   if (result.exitCode === 0) return true;
-  if (result.exitCode === 1 && !result.spawnError) return false;
+  if (result.exitCode === 1 && exitedOnItsOwn(result)) return false;
   throw new Error(`firewall-cmd --query-masquerade failed for zone ${zone} (exit ${result.exitCode}): ${result.stderr.trim()}`);
 }
 
