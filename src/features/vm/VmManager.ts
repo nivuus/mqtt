@@ -187,11 +187,13 @@ export class VmManager extends BaseFeature {
 
     const vms = await this.listVms();
     if (!vms) return failure('virsh', 'virsh could not be read');
-    const vm = this.monitored(vms).find((candidate) => toObjectId(candidate.name) === vmObjectId);
+    // "a.b" and "a_b" share the object id "a_b": a command must never pick one of them.
+    const matches = this.monitored(vms).filter((candidate) => toObjectId(candidate.name) === vmObjectId);
+    const vm = matches.length === 1 ? matches[0] : undefined;
     // A name from virsh output is validated too before it is passed back to virsh as argv.
     if (!vm || !Validators.isVmName(vm.name)) {
-      logger.warn(`[${this.featureName}] No monitored VM has the object id '${vmObjectId}'.`);
-      return failure('not_found', 'vm');
+      logger.warn(`[${this.featureName}] ${matches.length} monitored VMs have the object id '${vmObjectId}': command refused.`);
+      return failure('unknown-vm', vmObjectId);
     }
 
     try {

@@ -71,8 +71,8 @@ describe('VmManager commands address the libvirt domain, not the object id', () 
 
   it('refuses an object id that names no VM, without calling virsh nor publishing a state', async () => {
     client.publishedMessages.length = 0;
-    expect(await feature.runCommand('win-10.vm', 'stop')).toEqual({ ok: false, failed: 'not_found', detail: 'vm' });
-    expect(await feature.runCommand('Linux', 'start')).toEqual({ ok: false, failed: 'not_found', detail: 'vm' });
+    expect(await feature.runCommand('win-10.vm', 'stop')).toEqual({ ok: false, failed: 'unknown-vm', detail: 'win-10.vm' });
+    expect(await feature.runCommand('Linux', 'start')).toEqual({ ok: false, failed: 'unknown-vm', detail: 'Linux' });
     expect(lifecycle()).toEqual([]);
     expect(client.publishedMessages.filter((m) => m.topic.endsWith('/state'))).toEqual([]);
   });
@@ -80,6 +80,14 @@ describe('VmManager commands address the libvirt domain, not the object id', () 
   it('answers virsh unreadable without running the command', async () => {
     exec.mockImplementation(async () => ({ stdout: '', stderr: 'error: failed to connect to the hypervisor', exitCode: 1 }));
     expect(await feature.runCommand('win-10_vm', 'stop')).toMatchObject({ ok: false, failed: 'virsh' });
+    expect(lifecycle()).toEqual([]);
+  });
+
+  it('refuses an object id two VMs share, rather than acting on whichever virsh lists first', async () => {
+    exec.mockImplementation(async (_file, args) => (args.includes('list')
+      ? { stdout: [' Id   Name   State', '------------------------', ' 1    a.b    running', ' 2    a_b    running', ''].join('\n'), stderr: '', exitCode: 0 }
+      : { stdout: '', stderr: '', exitCode: 0 }));
+    expect(await feature.runCommand('a_b', 'stop')).toEqual({ ok: false, failed: 'unknown-vm', detail: 'a_b' });
     expect(lifecycle()).toEqual([]);
   });
 });
