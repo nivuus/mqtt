@@ -23,8 +23,9 @@ Direction of the fix: write the temp file in the destination directory with mode
 (`fs.openSync(path, 'wx', 0o600)` or `fs.writeFileSync(..., { mode: 0o600, flag: 'wx' })`),
 `fsync`, then `fs.renameSync` over the target; keep the `.backup` copy at `0600` too.
 
-## Also noticed, not part of the audit list
+## Fixed since
 
-- Every network's password is published as a **retained** MQTT state
-  (`hostapd_manager/network_<id>/password/state`, text entity in `mode: text`). Anyone with
-  broker credentials, and HA's recorder/history, holds the Wi-Fi passwords in clear.
+- Every network's password was published as a **retained** MQTT state
+  (`hostapd_manager/network_<id>/password/state`). Fixed after the 2026-11-16 audit: the state
+  is always empty and the field is write-only (`docs/claude/command-security.md`, section 3).
+  States recorded before the fix stay in Home Assistant's recorder until purged.

@@ -92,17 +92,19 @@ export function buttonRow(entity, name, icon, actionName, confirm) {
 }
 
 /**
- * An edit form bound to input entities (edit/form-card.js); null when its
- * button entity does not exist on this host.
+ * An edit form (edit/form-card.js) whose fields read input entities and whose
+ * Save calls an admin-only action; null when none of its entities exists on
+ * this host.
  */
 export function formCard(title, icon, { fields, submit, ...rest }) {
-  if (!submit?.entity) return null;
-  return { type: 'custom:nivuus-form-card', title, icon, fields: fields.filter((f) => f.entity), submit, grid_options: { columns: 'full' }, ...rest };
+  const present = fields.filter((f) => f.entity);
+  if (present.length === 0) return null;
+  return { type: 'custom:nivuus-form-card', title, icon, fields: present, submit, grid_options: { columns: 'full' }, ...rest };
 }
 
 /** The editor of one firewalld zone (edit/zone-card.js). */
-export const zoneCard = (zone, lastAction) => ({
+export const zoneCard = (zone) => ({
   type: 'custom:nivuus-zone-card', zone: zone.name, interfaces: zone.interfaces, otherInterfaces: zone.otherInterfaces,
-  services: zone.services, ports: zone.ports, forwards: zone.forwards, masquerade: zone.masquerade, lastAction,
+  services: zone.services, ports: zone.ports, forwards: zone.forwards, masquerade: zone.masquerade,
   grid_options: { columns: 'full' },
 });

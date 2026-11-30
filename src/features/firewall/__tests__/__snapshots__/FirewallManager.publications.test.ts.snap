@@ -134,6 +134,7 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
       },
       "entity_category": "config",
       "icon": "mdi:network",
+      "json_attributes_topic": "system_agent/nivuus/firewalld_manager/enp5s0.832_zone_select/attributes",
       "name": "Network Firewall enp5s0.832 Zone Select",
       "options": [
         "block",
@@ -160,6 +161,13 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
   },
   {
     "message": {
+      "interface": "enp5s0.832",
+    },
+    "retain": true,
+    "topic": "system_agent/nivuus/firewalld_manager/enp5s0.832_zone_select/attributes",
+  },
+  {
+    "message": {
       "availability_topic": "system_agent/nivuus/status",
       "command_topic": "system_agent/nivuus/firewalld_manager/ppp0_zone_select/set",
       "device": {
@@ -173,6 +181,7 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
       },
       "entity_category": "config",
       "icon": "mdi:network",
+      "json_attributes_topic": "system_agent/nivuus/firewalld_manager/ppp0_zone_select/attributes",
       "name": "Network Firewall ppp0 Zone Select",
       "options": [
         "block",
@@ -199,6 +208,13 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
   },
   {
     "message": {
+      "interface": "ppp0",
+    },
+    "retain": true,
+    "topic": "system_agent/nivuus/firewalld_manager/ppp0_zone_select/attributes",
+  },
+  {
+    "message": {
       "availability_topic": "system_agent/nivuus/status",
       "command_topic": "system_agent/nivuus/firewalld_manager/localBridge_zone_select/set",
       "device": {
@@ -212,6 +228,7 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
       },
       "entity_category": "config",
       "icon": "mdi:network",
+      "json_attributes_topic": "system_agent/nivuus/firewalld_manager/localBridge_zone_select/attributes",
       "name": "Network Firewall localBridge Zone Select",
       "options": [
         "block",
@@ -238,6 +255,13 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
   },
   {
     "message": {
+      "interface": "localBridge",
+    },
+    "retain": true,
+    "topic": "system_agent/nivuus/firewalld_manager/localBridge_zone_select/attributes",
+  },
+  {
+    "message": {
       "availability_topic": "system_agent/nivuus/status",
       "command_topic": "system_agent/nivuus/firewalld_manager/enp15s0_zone_select/set",
       "device": {
@@ -251,6 +275,7 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
       },
       "entity_category": "config",
       "icon": "mdi:network",
+      "json_attributes_topic": "system_agent/nivuus/firewalld_manager/enp15s0_zone_select/attributes",
       "name": "Network Firewall enp15s0 Zone Select",
       "options": [
         "block",
@@ -277,6 +302,13 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
   },
   {
     "message": {
+      "interface": "enp15s0",
+    },
+    "retain": true,
+    "topic": "system_agent/nivuus/firewalld_manager/enp15s0_zone_select/attributes",
+  },
+  {
+    "message": {
       "availability_topic": "system_agent/nivuus/status",
       "command_topic": "system_agent/nivuus/firewalld_manager/publicBridge_zone_select/set",
       "device": {
@@ -290,6 +322,7 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
       },
       "entity_category": "config",
       "icon": "mdi:network",
+      "json_attributes_topic": "system_agent/nivuus/firewalld_manager/publicBridge_zone_select/attributes",
       "name": "Network Firewall publicBridge Zone Select",
       "options": [
         "block",
@@ -313,6 +346,13 @@ exports[`FirewallManager publications publishes the pinned discovery and states 
     "message": "public",
     "retain": true,
     "topic": "system_agent/nivuus/firewalld_manager/publicBridge_zone_select/state",
+  },
+  {
+    "message": {
+      "interface": "publicBridge",
+    },
+    "retain": true,
+    "topic": "system_agent/nivuus/firewalld_manager/publicBridge_zone_select/attributes",
   },
   {
     "message": {
