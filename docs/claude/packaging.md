@@ -16,9 +16,9 @@ it into the release **archive** only. The .deb used to read `package.json`, so i
 3. `package.json` of a release archive (stamped, no `.git`).
 
 `0.0.0` is refused. `scripts/package-deb.sh` stamps the version into `package.json` for the
-duration of the build (restored on exit) so `device_info.sw_version` matches dpkg, deletes
-older `mqtt-system-agent_*_amd64.deb` at the root (the installer ISO copies every `*.deb`
-there), then runs fpm.
+duration of the build (restored on exit) so `device_info.sw_version` matches dpkg. It first
+deletes any `mqtt-system-agent_*_amd64.deb` at the root (the installer ISO copies every
+`*.deb` there), so a failed build leaves no stale package behind.
 
 The release workflow of this repo still passes no `build-command`: fpm is not on the runner,
 and the gh token used by sessions has no `workflow` scope. Until that lands, the .deb is
@@ -39,6 +39,11 @@ built locally.
 
 ### Why not a conffile
 
+Debian Policy 10.7.2: configuration files "must reside in `/etc`" — a conffile under `/opt`
+would already be off-policy. 10.7.4 allows a package to read a configuration file it does not
+ship and to operate without it.
+
+
 Tested on 2026-11-30 in a disposable trixie container: the same package with
 `--config-files /opt/mqtt-system-agent/config/agent.yaml`, installed over a host that had
 edited the file, stops at dpkg's conffile prompt; with stdin closed (unattended `dpkg -i`)
@@ -50,7 +55,7 @@ A conffile kept by the host also freezes the defaults: new feature blocks never 
 ### Upgrade guard
 
 `debian/preinst-upgrade.sh` (fpm `--before-upgrade`) compares the installed `/opt` copy with
-the md5sum the old package recorded (`dpkg-query --control-path mqtt-system-agent md5sums`).
+the md5sum the old package recorded (`dpkg-query --control-show mqtt-system-agent md5sums`; `--control-path` is deprecated).
 If it was edited, it keeps it as `agent.yaml.local-edits-<timestamp>` and says to move the
 settings to `/etc/mqtt-system-agent/agent.yaml`. It never fails the upgrade.
 

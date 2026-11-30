@@ -13,9 +13,10 @@ CONFIG=/opt/mqtt-system-agent/config/agent.yaml
 LOCAL=/etc/mqtt-system-agent/agent.yaml
 
 [ -f "$CONFIG" ] || exit 0
-md5sums="$(dpkg-query --control-path mqtt-system-agent md5sums 2>/dev/null)" || exit 0
-[ -n "$md5sums" ] && [ -f "$md5sums" ] || exit 0
-shipped="$(awk '$2 == "opt/mqtt-system-agent/config/agent.yaml" { print $1 }' "$md5sums")"
+# --control-show, not --control-path: the latter is deprecated (dpkg-query(1)), as it
+# exposes dpkg's internal database.
+md5sums="$(dpkg-query --control-show mqtt-system-agent md5sums 2>/dev/null)" || exit 0
+shipped="$(printf '%s\n' "$md5sums" | awk '$2 == "opt/mqtt-system-agent/config/agent.yaml" { print $1 }')"
 [ -n "$shipped" ] || exit 0
 current="$(md5sum < "$CONFIG" | cut -d' ' -f1)"
 [ "$current" = "$shipped" ] && exit 0

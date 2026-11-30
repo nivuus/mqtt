@@ -16,6 +16,12 @@ set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
+# One build, one artifact, removed FIRST: installer/iso-build/build.sh copies every
+# *.deb found here and installs the first one listed, and the documented deploy is
+# `dpkg -i mqtt-system-agent_*_amd64.deb`. A build that fails must leave no stale
+# package behind for either to pick up.
+rm -f mqtt-system-agent_*_amd64.deb
+
 version="$(scripts/deb-version.sh)"
 echo "Building mqtt-system-agent ${version}"
 
@@ -30,10 +36,6 @@ node -e '
 ' "$version"
 
 npm run package:executable
-
-# One build, one artifact: installer/iso-build/build.sh copies every *.deb found
-# here and its install step takes the first one listed.
-rm -f mqtt-system-agent_*_amd64.deb
 
 fpm --force -s dir -t deb \
   -n mqtt-system-agent -v "$version" --architecture amd64 \
