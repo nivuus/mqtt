@@ -46,17 +46,23 @@ export interface RuleResult {
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** Parses and validates a command; returns the reason when it is refused. */
+/** Decodes a command received as JSON text and validates it; returns the reason when it is refused. */
 export function parseRuleCommand(raw: string, zones: string[]): RuleCommand | { error: string; id: string } {
-  let data: any;
+  let data: unknown;
   try {
     data = JSON.parse(raw);
   } catch {
     return { error: 'json', id: '' };
   }
-  const id = typeof data?.id === 'string' && ID_RE.test(data.id) ? data.id : '';
+  return validateRuleCommand(data, zones);
+}
+
+/** Validates a decoded command; returns the field that fails when it is refused. */
+export function validateRuleCommand(input: unknown, zones: string[]): RuleCommand | { error: string; id: string } {
+  const data = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>;
+  const id = typeof data.id === 'string' && ID_RE.test(data.id) ? data.id : '';
   const fail = (error: string) => ({ error, id });
-  if (data?.op !== 'add' && data?.op !== 'remove') return fail('op');
+  if (data.op !== 'add' && data.op !== 'remove') return fail('op');
   if (!Validators.isZone(data.zone) || !zones.includes(data.zone)) return fail('zone');
   const r = data.rule ?? {};
   let rule: Rule;

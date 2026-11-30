@@ -1,9 +1,9 @@
 // "Wi-Fi": the access point, a table of networks, the add form and one edit
 // form per network (edit/form-card.js).
 //
-// Values stay in the form until Save (or Add); then the fields are written and
-// the agent's button pressed. The confirmations say what that costs the
-// clients, as the agent documents it.
+// Values stay in the form until Save (or Add), which calls an admin-only
+// action of the nivuus_wizard integration. The confirmations say what that
+// costs the clients, as the agent documents it.
 
 import { list, row, buttonRow, table, formCard, section, view } from '../cards.js';
 
@@ -49,13 +49,15 @@ function edit(n, w, t) {
   return formCard(t('section.editNetwork', { ssid: n.label ?? t('name.network', { n: n.n }) }), 'mdi:wifi-cog', {
     mode: 'edit',
     fields: [
-      { entity: n.ssid, label: t('name.ssid'), required: true },
-      { entity: n.password, label: t('name.password') },
-      { entity: n.security, label: t('name.security') },
+      { entity: n.ssid, key: 'new_ssid', label: t('name.ssid'), required: true },
+      { entity: n.password, key: 'password', omitEmpty: true, label: t('name.password') },
+      { entity: n.security, key: 'security', label: t('name.security') },
     ],
-    submit: { entity: n.apply, label: t('action.save'), icon: 'mdi:content-save', confirm: t('confirm.wifiApply') },
-    remove: { entity: n.delete, label: t('action.delete'), confirm: t('confirm.wifiDelete', { ssid: n.label ?? '' }) },
-    status: w.lastAction,
+    // The network is named by its SSID as it is when the action runs, not when the view was built.
+    submit: { service: 'update_wifi_network', dataFrom: { ssid: n.ssid }, done: 'admin.done.update_wifi_network',
+      label: t('action.save'), icon: 'mdi:content-save', confirm: t('confirm.wifiApply') },
+    remove: { service: 'delete_wifi_network', dataFrom: { ssid: n.ssid }, done: 'admin.done.delete_wifi_network',
+      label: t('action.delete'), confirm: t('confirm.wifiDelete', { ssid: n.label ?? '' }) },
   });
 }
 
@@ -64,12 +66,13 @@ function addNetwork(w, t) {
   return formCard(t('section.addNetwork'), 'mdi:wifi-plus', {
     mode: 'add',
     fields: [
-      { entity: f.ssid, label: t('name.ssid'), required: true },
-      { entity: f.password, label: t('name.password') },
-      { entity: f.security, label: t('name.security') },
-      { entity: f.bridge, label: t('name.bridge'), optionLabels: Object.fromEntries((w.bridgeOptions ?? []).map((b) => [b, t.bridge(b)])) },
+      { entity: f.ssid, key: 'ssid', label: t('name.ssid'), required: true },
+      { entity: f.password, key: 'password', omitEmpty: true, label: t('name.password') },
+      { entity: f.security, key: 'security', label: t('name.security') },
+      { entity: f.bridge, key: 'bridge', omitEmpty: true, label: t('name.bridge'),
+        optionLabels: Object.fromEntries((w.bridgeOptions ?? []).map((b) => [b, t.bridge(b)])) },
     ],
-    submit: { entity: f.add, label: t('action.add'), icon: 'mdi:plus', confirm: t('confirm.wifiAdd') },
-    status: w.lastAction,
+    submit: { service: 'create_wifi_network', done: 'admin.done.create_wifi_network',
+      label: t('action.add'), icon: 'mdi:plus', confirm: t('confirm.wifiAdd') },
   });
 }

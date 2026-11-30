@@ -21,7 +21,8 @@ export function interfaces(q) {
   return q.all(`${FW}_(.+)_zone_select`)
     .filter(({ match }) => !FORM_SELECTS.has(match[1]))
     .map(({ match, entityId }) => ({
-      name: match[1],
+      // The agent states the real name; an older agent leaves only the one in the entity's id.
+      name: q.attr(entityId, 'interface') ?? match[1],
       zoneSelect: entityId,
       zone: q.state(entityId)?.state,
       traffic: traffic(q, match[1]),

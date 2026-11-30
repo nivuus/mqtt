@@ -12,11 +12,13 @@
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
 import logger from '../../utils/logger';
-import { SecurityType, isSecurityType, validateNetworkConfig } from './securityProfiles';
+import { SecurityType, isSecurityType, networkConfigProblem, networkProblemText } from './securityProfiles';
 import {
   NetworkConfig, parseNetworkConfig, listBridges, addBss, updateNetwork, removeNetwork, defaultBridge,
 } from './hostapdConfigText';
-import { ApplyMode, readHostapdConfig, writeHostapdConfig, applyToHostapd } from './hostapdService';
+import { ApplyMode, ApplyResult, readHostapdConfig, writeHostapdConfig, applyToHostapd } from './hostapdService';
+import { SerialQueue } from '../vpn/serialQueue';
+import { NetworkChanges, NewNetworkRequest, WifiAction, WifiFailure, WifiResult } from './wifiChanges';
 import { EntitySpec, globalEntities, networkEntities, bandsLabel } from './hostapdEntities';
 
 interface HostapdManagerFeatureConfig extends FeatureConfig {
@@ -39,6 +41,7 @@ export class HostapdManager extends BaseFeature {
   private networkIdCounter = 0;
   private ssidToId: Map<string, number> = new Map();
   private discovered: Set<string> = new Set();
+  private readonly changes = new SerialQueue();
 
   constructor(mqttClient: MqttClient, featureName: string = 'hostapd_manager') {
     super(mqttClient, featureName);
@@ -83,7 +86,7 @@ export class HostapdManager extends BaseFeature {
       return;
     }
     if (parts[0] === 'command') {
-      if (parts[1] === 'add_hotspot' && message === 'ADD_HOTSPOT') await this.addNetwork();
+      if (parts[1] === 'add_hotspot' && message === 'ADD_HOTSPOT') await this.addStagedNetwork();
       if (parts[1] === 'reload_hostapd' && message === 'RELOAD_HOSTAPD') await this.applyAndReport('reload', 'Reload');
       return;
     }
@@ -103,92 +106,123 @@ export class HostapdManager extends BaseFeature {
       if (parts[1] === 'security') await this.publishState(topicPath, message, true);
       else await this.publishTextState(topicPath, message);
     } else if (parts[1] === 'command' && parts[2] === 'apply' && message === 'APPLY') {
-      await this.applyNetworkChanges(ssid);
+      await this.updateNetwork(ssid, this.pendingChanges.get(ssid) ?? {});
     } else if (parts[1] === 'command' && parts[2] === 'delete' && message === 'DELETE') {
       await this.deleteNetwork(ssid);
     }
   }
 
-  /** Rewrite every file with `edit`, then hand the change to hostapd. False if nothing was written. */
-  private async editFiles(files: string[], edit: (content: string, file: string) => string,
-                          mode: ApplyMode, done: string): Promise<boolean> {
-    if (!await this.writeFiles(files, edit)) return false;
-    await this.applyAndReport(mode, done);
-    return true;
+  /** Publishes the English report of a refusal on the last-action sensor; returns its result. */
+  private async refuse(action: WifiAction, ssid: string, failed: WifiFailure, text: string, detail?: string): Promise<WifiResult> {
+    await this.report(text);
+    return { ok: false, action, ssid, failed, ...(detail !== undefined && { detail }) };
   }
 
-  /** Rewrite every file with `edit`; reports and returns false when the change could not be written. */
-  private async writeFiles(files: string[], edit: (content: string, file: string) => string): Promise<boolean> {
+  /** Rewrite every file with `edit`; returns the host's message when the change could not be written. */
+  private async writeFiles(files: string[], edit: (content: string, file: string) => string): Promise<string | null> {
     try {
       // Every edit is computed before anything is written: one bad file leaves all untouched.
       const updated = await Promise.all(files.map(async (file) => [file, edit(await readHostapdConfig(file), file)] as const));
       for (const [file, content] of updated) await writeHostapdConfig(file, content);
-      return true;
+      return null;
     } catch (error: any) {
       logger.error(`hostapd configuration change failed: ${error.message}`);
-      await this.report(`Error: ${error.message}`);
-      return false;
+      return String(error.message);
     }
   }
 
-  private async applyAndReport(mode: ApplyMode, done: string): Promise<void> {
+  private async applyAndReport(mode: ApplyMode, done: string): Promise<ApplyResult> {
     await this.report(mode === 'restart' ? `${done}: restarting hostapd (Wi-Fi off ~15 s)...` : `${done}: reloading hostapd...`);
     const result = await applyToHostapd(mode);
     await this.report(result.ok ? `${done}: done (${result.detail})` : `${done}: saved but NOT applied: ${result.detail}`);
     await this.update();
+    return result;
   }
 
-  private async addNetwork(): Promise<void> {
-    const { ssid, password, securityType } = this.form;
-    const bridge = this.form.bridge || this.defaultBridge();
-    const invalid = validateNetworkConfig(ssid, password, securityType);
-    if (invalid) return this.report(`Validation error: ${invalid}`);
-    if (!this.bridges.includes(bridge)) return this.report(`Error: unknown bridge ${bridge}`);
-    if (this.networks.has(ssid)) return this.report(`Error: network ${ssid} already exists`);
-    if (this.configPaths.length === 0) return this.report('Error: no hostapd config paths configured');
+  /** Hand a written change to hostapd and answer for it. */
+  private async applyChange(action: WifiAction, ssid: string, mode: ApplyMode, done: string): Promise<WifiResult> {
+    const result = await this.applyAndReport(mode, done);
+    return result.ok ? { ok: true, action, ssid, applied: mode } : { ok: false, action, ssid, failed: 'apply', detail: result.detail };
+  }
 
-    const network = { ssid, password, securityType: securityType as SecurityType, bridge };
-    if (!await this.editFiles(this.configPaths, (content) => addBss(content, network).content, 'restart', `Add ${ssid} on ${bridge}`)) return;
+  // The three changes below serve both channels: the MQTT form entities (handleMqttMessage)
+  // and the admin WebSocket actions. One at a time: each rewrites the same files.
+
+  /** Adds a network as a new BSS on every radio. */
+  public createNetwork(request: NewNetworkRequest): Promise<WifiResult> {
+    return this.changes.run(async () => {
+      const { ssid, password, securityType } = request;
+      const refuse = (failed: WifiFailure, text: string, detail?: string) => this.refuse('create', ssid, failed, text, detail);
+      const bridge = request.bridge || this.defaultBridge();
+      const problem = networkConfigProblem(ssid, password, securityType);
+      if (problem) return refuse('invalid', `Validation error: ${networkProblemText(problem, securityType)}`, problem);
+      if (!this.bridges.includes(bridge)) return refuse('unknown-bridge', `Error: unknown bridge ${bridge}`, bridge);
+      if (this.networks.has(ssid)) return refuse('exists', `Error: network ${ssid} already exists`);
+      if (this.configPaths.length === 0) return refuse('no-config', 'Error: no hostapd config paths configured');
+
+      const network = { ssid, password, securityType: securityType as SecurityType, bridge };
+      const error = await this.writeFiles(this.configPaths, (content) => addBss(content, network).content);
+      if (error) return refuse('write', `Error: ${error}`, error);
+      return this.applyChange('create', ssid, 'restart', `Add ${ssid} on ${bridge}`);
+    });
+  }
+
+  /** Renames a network, changes its passphrase or its security. */
+  public updateNetwork(ssid: string, changes: NetworkChanges): Promise<WifiResult> {
+    return this.changes.run(async () => {
+      const refuse = (failed: WifiFailure, text: string, detail?: string) => this.refuse('update', ssid, failed, text, detail);
+      const network = this.networks.get(ssid);
+      if (!network) return refuse('unknown-network', `Error: unknown network ${ssid}`);
+      if (Object.keys(changes).length === 0) return refuse('no-change', `No changes to apply for ${ssid}`);
+      const newSsid = changes.ssid ?? network.ssid;
+      // No channel ever shows the stored passphrase, so an empty one means "keep it".
+      const password = changes.password || network.password;
+      const securityType = changes.securityType ?? network.securityType;
+      const problem = networkConfigProblem(newSsid, password, securityType);
+      if (problem) return refuse('invalid', `Validation error: ${networkProblemText(problem, securityType)}`, problem);
+      if (newSsid !== ssid && this.networks.has(newSsid)) return refuse('exists', `Error: network ${newSsid} already exists`);
+
+      const error = await this.writeFiles(network.configFiles,
+        (content) => updateNetwork(content, ssid, newSsid, password, securityType as SecurityType));
+      // Not written: the network still has its old SSID, its entities and its pending edits.
+      if (error) return refuse('write', `Error: ${error}`, error);
+      this.pendingChanges.delete(ssid);
+      if (newSsid !== ssid) {
+        // Keep the entity id: the HA entities follow the network through a rename. This must
+        // happen before applyAndReport's update() publishes the networks read back from disk.
+        this.ssidToId.set(newSsid, this.ssidToId.get(ssid)!);
+        this.ssidToId.delete(ssid);
+        this.discovered.delete(ssid);
+        this.discovered.add(newSsid);
+      }
+      return this.applyChange('update', ssid, 'reload', `Update ${ssid}`);
+    });
+  }
+
+  /** Removes a network that is not a radio's main one. */
+  public deleteNetwork(ssid: string): Promise<WifiResult> {
+    return this.changes.run(async () => {
+      const refuse = (failed: WifiFailure, text: string, detail?: string) => this.refuse('delete', ssid, failed, text, detail);
+      const network = this.networks.get(ssid);
+      if (!network) return refuse('unknown-network', `Error: unknown network ${ssid}`);
+      if (network.isPrimary) {
+        return refuse('primary', `Error: ${ssid} is a radio's main network and cannot be deleted (rename it instead)`);
+      }
+      const error = await this.writeFiles(network.configFiles, (content) => removeNetwork(content, ssid));
+      if (error) return refuse('write', `Error: ${error}`, error);
+      this.pendingChanges.delete(ssid);
+      return this.applyChange('delete', ssid, 'restart', `Delete ${ssid}`);
+    });
+  }
+
+  /** The add form's button: creates the staged network, then empties the form. */
+  private async addStagedNetwork(): Promise<void> {
+    const result = await this.createNetwork({ ...this.form });
+    // Written, even if hostapd then refused it: the form's values are used up.
+    if (!result.ok && result.failed !== 'apply') return;
     this.form = { ...this.form, ssid: '', password: '' };
     await this.publishTextState(`${this.featureName}/new_ssid_input/state`, '');
     await this.publishTextState(`${this.featureName}/new_password_input/state`, '');
-  }
-
-  private async applyNetworkChanges(ssid: string): Promise<void> {
-    const network = this.networks.get(ssid)!;
-    const pending = this.pendingChanges.get(ssid);
-    if (!pending || Object.keys(pending).length === 0) return this.report(`No changes to apply for ${ssid}`);
-    const newSsid = pending.ssid ?? network.ssid;
-    // The form never shows the stored passphrase, so an empty field means "keep it".
-    const password = pending.password || network.password;
-    const securityType = pending.securityType ?? network.securityType;
-    const invalid = validateNetworkConfig(newSsid, password, securityType);
-    if (invalid) return this.report(`Validation error: ${invalid}`);
-    if (newSsid !== ssid && this.networks.has(newSsid)) return this.report(`Error: network ${newSsid} already exists`);
-
-    const written = await this.writeFiles(network.configFiles,
-      (content) => updateNetwork(content, ssid, newSsid, password, securityType));
-    // Not written: the network still has its old SSID, its entities and its pending edits.
-    if (!written) return;
-    this.pendingChanges.delete(ssid);
-    if (newSsid !== ssid) {
-      // Keep the entity id: the HA entities follow the network through a rename. This must
-      // happen before applyAndReport's update() publishes the networks read back from disk.
-      this.ssidToId.set(newSsid, this.ssidToId.get(ssid)!);
-      this.ssidToId.delete(ssid);
-      this.discovered.delete(ssid);
-      this.discovered.add(newSsid);
-    }
-    await this.applyAndReport('reload', `Update ${ssid}`);
-  }
-
-  private async deleteNetwork(ssid: string): Promise<void> {
-    const network = this.networks.get(ssid)!;
-    if (network.isPrimary) {
-      return this.report(`Error: ${ssid} is a radio's main network and cannot be deleted (rename it instead)`);
-    }
-    await this.editFiles(network.configFiles, (content) => removeNetwork(content, ssid), 'restart', `Delete ${ssid}`);
-    this.pendingChanges.delete(ssid);
   }
 
   private defaultBridge(): string {

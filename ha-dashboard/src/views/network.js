@@ -22,9 +22,8 @@ export function network(m, t) {
 }
 
 /**
- * One row per interface firewalld knows. A click opens the zone select's
- * more-info dialog: changing a zone reloads firewalld, which has cut the LAN
- * before, so it stays one deliberate step away.
+ * One row per interface firewalld knows. The zone is shown, not edited here:
+ * moving an interface is an admin-only action, on the Firewall tab.
  */
 function interfaces(m, t) {
   const bridges = new Map(m.bridges.map((b) => [b.name.toLowerCase(), b]));
@@ -32,7 +31,6 @@ function interfaces(m, t) {
     const b = bridges.get(i.name.toLowerCase());
     const tr = i.traffic;
     return {
-      entity: i.zoneSelect,
       cells: {
         name: { text: t.iface(i.name) },
         subnet: b ? { entity: b.info } : { text: '—' },
@@ -76,10 +74,12 @@ function pppoe(m, t) {
     formCard(t('section.pppoeCredentials'), 'mdi:account-key', {
       mode: 'edit',
       fields: [
-        { entity: p.username, label: t('name.username'), required: true },
-        { entity: p.password, label: t('name.password'), required: true },
+        { entity: p.username, key: 'username', always: true, label: t('name.username'), required: true },
+        // Write-only: the field shows empty, and an empty field keeps the stored password.
+        { entity: p.password, key: 'password', omitEmpty: true, label: t('name.password') },
       ],
-      submit: { entity: p.save, label: t('action.save'), icon: 'mdi:content-save', confirm: t('confirm.pppoeSave') },
+      submit: { service: 'set_pppoe_credentials', done: 'admin.done.set_pppoe_credentials',
+        label: t('action.save'), icon: 'mdi:content-save', confirm: t('confirm.pppoeSave') },
       extra: [{ entity: p.test, label: t('action.testConnection'), icon: 'mdi:connection' }],
       status: p.lastAction,
     }),

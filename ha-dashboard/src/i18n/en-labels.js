@@ -51,6 +51,7 @@ export default {
   'section.addNetwork': 'Add a network',
   'section.firewall': 'Firewall',
   'section.interfaces': 'Interfaces and zones',
+  'section.zoneChange': 'Move an interface',
   'section.portsServices': 'Open a port or a service',
   'section.forwards': 'Port forwarding',
   'section.filesystems': 'Filesystems',

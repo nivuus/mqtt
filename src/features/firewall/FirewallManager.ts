@@ -3,15 +3,13 @@
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
 import { execute_argv } from '../../utils/exec';
-import { Validators, rejectInvalid } from '../../utils/validators';
+import { rejectInvalid } from '../../utils/validators';
 import logger from '../../utils/logger';
 import { zonePortForwards, zoneServices, zonePorts, zoneMasquerade, parseActiveZones } from './firewallQueries';
 import { EntitySpec, interfaceZoneSensor, interfaceZoneSelect, zoneEntities } from './firewallEntities';
 import { controlEntities, RETIRED_FORM_ENTITIES } from './firewallFormEntities';
-import { parseRuleCommand, applyRule, moveInterface, RuleResult } from './firewallRules';
-import { Exposure, ExposureView, readExposure } from './localZones';
-
-type Refusal = Pick<RuleResult, 'ok' | 'failed' | 'detail' | 'interface'>;
+import { RuleResult } from './firewallRules';
+import { changeRule, changeInterfaceZone, ZoneChangeResult } from './firewallChanges';
 
 interface FirewallManagerFeatureConfig extends FeatureConfig {
   // Future config options for firewall management
@@ -49,50 +47,34 @@ export class FirewallManager extends BaseFeature {
     // An interface's zone select: <iface>_zone_select/set
     const topicPrefix = this.prefixTopic(`${this.featureName}/`);
     const match = topic.startsWith(topicPrefix) && topic.substring(topicPrefix.length).match(/^(.+)_zone_select\/set$/);
-    if (match) await this.handleInterfaceZoneChange(match[1], message);
+    if (match) await this.changeInterfaceZone(match[1], message);
   }
 
   /**
-   * Why a change is refused, or null when `check` finds only local networks. Whoever can
-   * publish on the command topics reaches these handlers (the dashboard being admin-only
-   * hides them, it does not guard them), so what one message may open is decided here,
-   * from the host's own interfaces and routes, read when the command arrives.
+   * Adds or removes one service, port or forward in one zone, for whichever channel asks:
+   * the command topic or the admin WebSocket action. firewallChanges.ts validates, decides
+   * and applies; this publishes what Home Assistant shows afterwards.
    */
-  private async refusal(check: (view: ExposureView) => Exposure): Promise<Refusal | null> {
-    let exposure: Exposure;
-    try {
-      exposure = check(await readExposure());
-    } catch (error: any) {
-      logger.error(`[${this.featureName}] Cannot tell local zones from exposed ones: ${error.message}`);
-      exposure = { local: false, reason: 'network-unreadable' };
-    }
-    if (exposure.local) return null;
-    logger.warn(`[${this.featureName}] Refused (${exposure.reason}${exposure.interface ? `, ${exposure.interface}` : ''})`);
-    return { ok: false, failed: 'refused', detail: exposure.reason, ...(exposure.interface && { interface: exposure.interface }) };
-  }
-
-  /**
-   * Adds or removes one service, port or forward in one zone (see firewallRules.ts).
-   * A rule is only added to a zone proven local; removing one closes, and is allowed anywhere.
-   */
-  private async handleRuleCommand(message: string): Promise<void> {
-    const parsed = parseRuleCommand(message, this.availableZones);
-    if ('error' in parsed) {
-      rejectInvalid('rule', parsed.error, this.featureName);
-      await this.publishLastAction({ id: parsed.id, ok: false, failed: 'invalid', detail: parsed.error });
-      return;
-    }
-    logger.info(`Firewall rule: ${parsed.op} ${JSON.stringify(parsed.rule)} in zone ${parsed.zone}`);
-    const refusal = parsed.op === 'add' ? await this.refusal((view) => view.zone(parsed.zone)) : null;
-    if (refusal) {
-      await this.publishLastAction({ ...parsed, ...refusal });
-      return;
-    }
-    const result = await applyRule(parsed);
-    if (!result.ok) logger.error(`Firewall rule change failed (${result.failed}): ${result.detail}`);
+  public async changeRule(data: unknown): Promise<RuleResult> {
+    const result = await changeRule(data, this.availableZones, this.featureName);
     // The zone's lists reach Home Assistant before the answer does.
-    await this.publishZone(parsed.zone).catch((error) => logger.error(`Error refreshing zone ${parsed.zone}:`, error));
+    if (result.zone && result.failed !== 'refused') {
+      await this.publishZone(result.zone).catch((error) => logger.error(`Error refreshing zone ${result.zone}:`, error));
+    }
     await this.publishLastAction(result);
+    return result;
+  }
+
+  private async handleRuleCommand(message: string): Promise<void> {
+    let data: unknown;
+    try {
+      data = JSON.parse(message);
+    } catch {
+      rejectInvalid('rule', 'json', this.featureName);
+      await this.publishLastAction({ id: '', ok: false, failed: 'invalid', detail: 'json' });
+      return;
+    }
+    await this.changeRule(data);
   }
 
   /** State: a short code; attributes: the command topic and the structured result. */
@@ -105,55 +87,26 @@ export class FirewallManager extends BaseFeature {
     }, true);
   }
 
-  private async handleInterfaceZoneChange(interfaceName: string, newZone: string): Promise<void> {
-    try {
-      const oldZone = this.interfaceZoneMap.get(interfaceName);
-      if (!oldZone) {
-        rejectInvalid('interface', interfaceName, this.featureName);
-        return;
-      }
-
-      if (oldZone === newZone) {
-        return; // No change
-      }
-
-      if (!Validators.isInterface(interfaceName) || !Validators.isZone(oldZone) || !Validators.isZone(newZone)) {
-        rejectInvalid('interface/zone', `${interfaceName} ${oldZone}->${newZone}`, this.featureName);
-        return;
-      }
-
-      logger.info(`Moving interface ${interfaceName} from ${oldZone} to ${newZone}`);
-
-      // Only between local zones: the interface must be local, and so must everything
-      // the destination already holds. An uplink never moves, nothing moves next to one,
-      // nor into a zone without interface (an accept-all `trusted` is one).
-      const refusal = await this.refusal((view) => {
-        const moved = view.iface(interfaceName);
-        return moved.local ? view.zone(newZone) : moved;
-      });
-      if (refusal) {
-        await this.publishState(`${this.featureName}/${interfaceName}_zone_select/state`, oldZone, true);
-        await this.publishLastAction({ id: '', ...refusal });
-        return;
-      }
-
-      const outcome = await moveInterface(interfaceName, newZone);
-      if (!outcome.ok) {
-        logger.error(`Moving ${interfaceName} to ${newZone} failed (${outcome.failed}): ${outcome.detail}`);
-        await this.publishState(`${this.featureName}/${interfaceName}_zone_select/state`, oldZone, true);
-        await this.publishLastAction({ id: '', ...outcome });
-        return;
-      }
-
-      // Update internal mapping
-      this.interfaceZoneMap.set(interfaceName, newZone);
-
-      // Update state
-      await this.publishState(`${this.featureName}/${interfaceName}_zone_select/state`, newZone, true);
-      await this.publishLastAction({ id: '', ...outcome });
-    } catch (error: any) {
-      logger.error(`Error changing interface zone:`, error);
+  /**
+   * Moves one of the interfaces this feature manages to another zone, for whichever
+   * channel asks. An interface it does not manage is refused as invalid.
+   */
+  public async changeInterfaceZone(interfaceName: unknown, newZone: unknown): Promise<ZoneChangeResult> {
+    const moved = typeof interfaceName === 'string' ? interfaceName : '';
+    const zone = typeof newZone === 'string' ? newZone : '';
+    const oldZone = this.interfaceZoneMap.get(moved);
+    if (!oldZone) {
+      rejectInvalid('interface', moved, this.featureName);
+      return { ok: false, moved, zone, failed: 'invalid', detail: 'interface' };
     }
+    if (oldZone === zone) return { ok: true, moved, zone };
+
+    const result = await changeInterfaceZone(moved, zone, this.featureName);
+    if (result.ok) this.interfaceZoneMap.set(moved, zone);
+    await this.publishState(`${this.featureName}/${moved}_zone_select/state`, result.ok ? zone : oldZone, true);
+    const { moved: _moved, zone: _zone, ...outcome } = result;
+    await this.publishLastAction({ id: '', ...outcome });
+    return result;
   }
 
   private async publishSpecs(specs: EntitySpec[]): Promise<void> {
@@ -191,6 +144,7 @@ export class FirewallManager extends BaseFeature {
           this.interfaceZoneMap.set(iface, currentZone);
           await this.publishSpecs(interfaceZoneSelect(feature, topic, iface, this.availableZones));
           await this.publishState(`${this.featureName}/${iface}_zone_select/state`, currentZone, true);
+          await this.publishAttributes(`${this.featureName}/${iface}_zone_select/attributes`, { interface: iface }, true);
         }
       }
 

@@ -11,10 +11,12 @@ import frLabels from './fr-labels.js';
 import frMessages from './fr-messages.js';
 import enEdit from './en-edit.js';
 import frEdit from './fr-edit.js';
+import enAdmin from './en-admin.js';
+import frAdmin from './fr-admin.js';
 
 const DICTIONARIES = {
-  en: { ...enLabels, ...enMessages, ...enEdit },
-  fr: { ...frLabels, ...frMessages, ...frEdit },
+  en: { ...enLabels, ...enMessages, ...enEdit, ...enAdmin },
+  fr: { ...frLabels, ...frMessages, ...frEdit, ...frAdmin },
 };
 
 /** `fr-CA` -> `fr`; Home Assistant language codes are BCP 47 tags. */
