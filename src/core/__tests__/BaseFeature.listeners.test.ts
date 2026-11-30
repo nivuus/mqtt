@@ -66,3 +66,52 @@ describe('BaseFeature.listenToMessages', () => {
     expect(client.listenerCount('message')).toBe(0);
   });
 });
+
+class CommandFeature extends BaseFeature {
+  constructor(client: MockMqttClient, private readonly handler: (topic: string, payload: string) => void) {
+    super(client, 'probe');
+  }
+  protected async publishDiscovery(): Promise<void> { /* none */ }
+  protected async update(): Promise<void> { /* none */ }
+  protected async setup(): Promise<void> { this.listenToCommands((topic, payload) => this.handler(topic, payload.toString())); }
+}
+
+describe('BaseFeature.listenToCommands', () => {
+  const COMMAND = 'system_agent/nivuus/probe/thing/set';
+
+  it('delivers a live command and drops a retained one, which the broker replays on every subscription', async () => {
+    const client = new MockMqttClient();
+    await client.connect();
+    const handler = jest.fn();
+    await new CommandFeature(client, handler).start();
+
+    client.simulateMessage(COMMAND, 'replayed', { retain: true });
+    client.simulateMessage(COMMAND, 'live');
+
+    expect(handler.mock.calls).toEqual([[COMMAND, 'live']]);
+  });
+
+  it('names the topic of a retained command of its own tree, and stays silent about other trees', async () => {
+    const client = new MockMqttClient();
+    await client.connect();
+    await new CommandFeature(client, jest.fn()).start();
+
+    client.simulateMessage('homeassistant/sensor/nivuus/x/config', '{}', { retain: true });
+    expect(logger.warn).not.toHaveBeenCalled();
+    client.simulateMessage(COMMAND, 'replayed', { retain: true });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect((logger.warn as jest.Mock).mock.calls[0][0]).toContain(COMMAND);
+  });
+
+  it('removes the handler on stop()', async () => {
+    const client = new MockMqttClient();
+    await client.connect();
+    const handler = jest.fn();
+    const feature = new CommandFeature(client, handler);
+    await feature.start();
+    await feature.stop();
+    client.simulateMessage(COMMAND, 'live');
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.listenerCount('message')).toBe(0);
+  });
+});

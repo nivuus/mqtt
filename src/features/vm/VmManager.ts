@@ -5,6 +5,7 @@ import { MqttClient, FeatureConfig } from '../../core/types';
 import { execute_argv } from '../../utils/exec';
 import { Validators, rejectInvalid } from '../../utils/validators';
 import logger from '../../utils/logger';
+import { ActionResult, failure } from '../../core/actionResult';
 import { runVmAction } from './virshLifecycle';
 import { vmEntityFromDiscovery, isStale } from './staleVmEntities';
 import { toObjectId } from '../../homeassistant/discovery/discoveryTopic';
@@ -100,19 +101,8 @@ export class VmManager extends BaseFeature {
           entity_category: 'diagnostic' as 'diagnostic',
         });
 
-        // VM Control Buttons (Start, Stop, Restart)
-        const actions = ['start', 'stop', 'restart'];
-        const icons: { [key: string]: string } = { start: 'mdi:play', stop: 'mdi:stop', restart: 'mdi:restart' };
-
-        for (const action of actions) {
-          await this.publishEntityDiscovery('button', `${vmObjectId}_${action}`, {
-            name: `${baseName} ${action.charAt(0).toUpperCase() + action.slice(1)} Button`,
-            command_topic: this.prefixTopic(`${this.featureName}/${vmObjectId}/command`),
-            payload_press: action.toUpperCase(), // e.g., START, STOP, RESTART
-            icon: icons[action],
-            entity_category: 'config' as 'config',
-          });
-        }
+        // No start/stop/restart buttons: powering a VM is the admin-only action
+        // (features/admin), and RetiredEntitySweeper withdraws the buttons once declared.
         // Publish initial state during discovery
         await this.updateVmState(vm.name, vm.state);
       }
@@ -132,7 +122,11 @@ export class VmManager extends BaseFeature {
     // next broker connection restarts the feature.
     const commandTopicPattern = this.prefixTopic(`${this.featureName}/+/command`); // '+' is wildcard for VM name
     await this.mqttClient.subscribe(commandTopicPattern);
-    this.listenToMessages(this.handleMqttMessage.bind(this));
+    this.listenToCommands(this.handleCommand.bind(this));
+    // Discovery configs are retained state, replayed on purpose: not a command listener.
+    this.listenToMessages(async (topic, payload) => {
+      if (topic.startsWith('homeassistant/') && topic.endsWith('/config')) await this.withdrawStaleVm(topic, payload.toString());
+    });
     // The broker sends back every retained discovery config of this device:
     // withdrawStaleVm() removes those of VMs libvirt no longer has.
     await this.mqttClient.subscribe(this.discoveryPattern, { qos: 1 });
@@ -154,12 +148,8 @@ export class VmManager extends BaseFeature {
     }
   }
 
-  private async handleMqttMessage(topic: string, payload: Buffer): Promise<void> {
+  private async handleCommand(topic: string, payload: Buffer): Promise<void> {
     const message = payload.toString();
-    if (topic.startsWith('homeassistant/') && topic.endsWith('/config')) {
-      await this.withdrawStaleVm(topic, message);
-      return;
-    }
     // Topic structure: .../vm_manager/<vm_object_id>/command
     const topicParts = topic.split('/');
     if (topicParts.length < 3) return; // Not a valid command topic for this feature
@@ -172,35 +162,42 @@ export class VmManager extends BaseFeature {
       return;
     }
 
-    const vmName = vmObjectIdSegment; // Assuming objectId is the VM name for simplicity here
-    const action = message.toLowerCase(); // START -> start
+    // MQTT carries the button's payload (START); runCommand takes the action's name (start).
+    await this.runCommand(vmObjectIdSegment, message.toLowerCase());
+  }
 
-    logger.info(`Received command '${action}' for VM '${vmName}'.`);
-
-    // vmName comes from the MQTT topic — validate strictly before it reaches virsh.
+  /**
+   * Starts, stops (ACPI) or restarts the VM named by its object id. The MQTT buttons and the
+   * admin action (features/admin) both come here. Answers virsh's own message on failure,
+   * and publishes the VM's real state either way.
+   */
+  public async runCommand(vmName: string, command: string): Promise<ActionResult> {
+    logger.info(`Received command '${command}' for VM '${vmName}'.`);
+    // vmName comes from an MQTT topic or an admin request: validate strictly before it reaches virsh.
     if (!Validators.isVmName(vmName)) {
       rejectInvalid('vm_name', vmName, this.featureName);
-      return;
+      return failure('invalid', 'vm');
     }
-
-    // MQTT exposes start/stop/restart only; virshLifecycle holds the argv and the ACPI note.
-    if (action !== 'start' && action !== 'stop' && action !== 'restart') {
-      logger.warn(`Unknown action '${action}' for VM '${vmName}'.`);
-      return;
+    // Start, stop and restart only; virshLifecycle holds the argv and the ACPI note.
+    if (command !== 'start' && command !== 'stop' && command !== 'restart') {
+      logger.warn(`Unknown action '${command}' for VM '${vmName}'.`);
+      return failure('invalid', 'command');
     }
 
     try {
       // Passed as argv (no shell) so the VM name cannot inject a command; throws on failure.
-      const cmdResult = await runVmAction(action, vmName);
-      if (cmdResult.stderr.trim()) logger.warn(`VM '${vmName}': ${action} stderr: ${cmdResult.stderr.trim()}`);
-      logger.info(`VM '${vmName}': ${action} sent. Triggering update. Output: ${cmdResult.stdout.trim()}`);
+      const cmdResult = await runVmAction(command, vmName);
+      if (cmdResult.stderr.trim()) logger.warn(`VM '${vmName}': ${command} stderr: ${cmdResult.stderr.trim()}`);
+      logger.info(`VM '${vmName}': ${command} sent. Triggering update. Output: ${cmdResult.stdout.trim()}`);
       await this.updateVmState(vmName);
+      return { ok: true, vm: vmName, command };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error(`VM '${vmName}': ${action} failed: ${errorMessage}`);
+      logger.error(`VM '${vmName}': ${command} failed: ${errorMessage}`);
       // The VM's real state is unchanged by a refused command (e.g. START on a running VM):
       // publish it, with the failure as an attribute.
       await this.updateVmState(vmName, undefined, `Command failed: ${errorMessage}`);
+      return failure('virsh', errorMessage);
     }
   }
 

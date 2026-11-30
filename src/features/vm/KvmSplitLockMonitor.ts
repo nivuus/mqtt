@@ -2,11 +2,11 @@
 
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
-import { execute_argv } from '../../utils/exec';
 import logger from '../../utils/logger';
 import { spawn, ChildProcess } from 'child_process';
 import { createInterface } from 'readline';
 import { SPLIT_LOCK_JOURNAL_FOLLOW_ARGS, parseSplitLockMessage, SplitLockEvent } from './splitLockJournal';
+import { readSplitLockSettings } from './splitLockSettings';
 
 export class KvmSplitLockMonitor extends BaseFeature {
   private journalProcess: ChildProcess | null = null;
@@ -171,22 +171,13 @@ export class KvmSplitLockMonitor extends BaseFeature {
       // Deactivate the binary sensor (will be reactivated if new event occurs)
       await this.publishState(`${this.featureName}/active/state`, 'OFF', true);
 
-      // Check current split lock detection setting
-      try {
-        const result = await execute_argv('cat', ['/sys/module/kernel/parameters/split_lock_detect']);
-        const setting = result.exitCode === 0 ? result.stdout.trim() : 'not_available';
-
-        logger.debug(`[${this.featureName}] Current split_lock_detect setting: ${setting}`);
-
-        // Update attributes with current setting if we have a last event
-        if (this.lastSplitLockEvent) {
-          await this.publishAttributes(`${this.featureName}/last_event/attributes`, {
-            ...this.lastSplitLockEvent,
-            split_lock_detect_setting: setting,
-          }, true);
-        }
-      } catch (error: any) {
-        logger.debug(`[${this.featureName}] Could not read split_lock_detect setting:`, error.message);
+      // The kernel's split lock settings go with the last trap; there is nothing to say
+      // about them before one is seen.
+      if (this.lastSplitLockEvent) {
+        await this.publishAttributes(`${this.featureName}/last_event/attributes`, {
+          ...this.lastSplitLockEvent,
+          ...await readSplitLockSettings(),
+        }, true);
       }
     } catch (error: any) {
       logger.error(`[${this.featureName}] Error during update:`, error.message);

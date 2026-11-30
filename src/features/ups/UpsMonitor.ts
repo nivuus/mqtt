@@ -2,8 +2,10 @@
 
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
+import { numericState } from '../../core/haPayload';
 import { execute_argv } from '../../utils/exec';
 import logger from '../../utils/logger';
+import { ActionResult, failure } from '../../core/actionResult';
 import { nutCredentialsFromEnv, parseInstantCommands, pickBatteryTestCommand } from './nutCommands';
 import { PeriodicBatteryTest } from './batteryTestSchedule';
 import { runNutInstantCommand } from './nutInstantCommand';
@@ -120,20 +122,14 @@ export class UpsMonitor extends BaseFeature {
         icon: 'mdi:battery-check',
         entity_category: 'diagnostic' as 'diagnostic',
       }),
-      this.publishEntityDiscovery('button', 'battery_test', {
-        name: `${baseName} Battery Test`,
-        command_topic: `${this.featureName}/command/battery_test`,
-        payload_press: 'TEST',
-        icon: 'mdi:battery-heart-variant',
-        entity_category: 'config' as 'config',
-      }),
+      // No test button: starting the battery test is the admin-only action (features/admin).
     ]);
   }
 
   protected async setup(): Promise<void> {
     const commandTopic = this.prefixTopic(`${this.featureName}/command/#`);
     await this.mqttClient.subscribe(commandTopic);
-    this.listenToMessages(this.handleMqttMessage.bind(this));
+    this.listenToCommands(this.handleMqttMessage.bind(this));
   }
 
   private async handleMqttMessage(topic: string, payload: Buffer): Promise<void> {
@@ -149,29 +145,34 @@ export class UpsMonitor extends BaseFeature {
     }
   }
 
-  private async startBatteryTest(): Promise<boolean> {
+  /**
+   * Starts the UPS's quick battery test, never the deep one (nutCommands.ts). The button, the
+   * admin action (features/admin) and the periodic test all come here.
+   */
+  public async startBatteryTest(): Promise<ActionResult> {
     const credentials = nutCredentialsFromEnv();
     if (!credentials) {
       logger.error(`[${this.featureName}] Battery test refused: NUT_USERNAME/NUT_PASSWORD are not set`);
-      return false;
+      return failure('no-credentials');
     }
     const upsName = this.upsConfig.ups_name || 'myups@localhost';
     const listed = await execute_argv('upscmd', ['-l', upsName]);
     const testCommand = listed.exitCode === 0 ? pickBatteryTestCommand(parseInstantCommands(listed.stdout)) : null;
     if (!testCommand) {
       logger.error(`[${this.featureName}] Battery test refused: ${upsName} offers no quick battery test (${listed.stderr || 'none listed'})`);
-      return false;
+      return failure('unsupported', upsName);
     }
     // Over upsd's socket, never `upscmd -p`: a password in argv is readable by
     // every local user (see nutInstantCommand.ts).
     try {
       await runNutInstantCommand(upsName, testCommand, credentials);
     } catch (error) {
-      logger.error(`[${this.featureName}] Battery test failed: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
+      const why = error instanceof Error ? error.message : String(error);
+      logger.error(`[${this.featureName}] Battery test failed: ${why}`);
+      return failure('upsd', why);
     }
     logger.info(`[${this.featureName}] Battery test initiated (${testCommand})`);
-    return true;
+    return { ok: true, command: testCommand };
   }
 
   protected async update(): Promise<void> {
@@ -181,9 +182,9 @@ export class UpsMonitor extends BaseFeature {
 
     await Promise.all([
       this.publishState(`${this.featureName}/battery_level/state`,
-        data.batteryCharge !== null ? data.batteryCharge : 'unavailable', true),
+        numericState(data.batteryCharge), true),
       this.publishState(`${this.featureName}/runtime/state`,
-        data.runtimeSeconds !== null ? Math.round(data.runtimeSeconds / 60) : 'unavailable', true),
+        numericState(data.runtimeSeconds === null ? null : Math.round(data.runtimeSeconds / 60)), true),
       this.publishState(`${this.featureName}/status/state`,
         this.translateStatus(data.status), true),
       this.publishAttributes(`${this.featureName}/status/attributes`, {
@@ -191,20 +192,20 @@ export class UpsMonitor extends BaseFeature {
         ups_name: upsName,
       }, true),
       this.publishState(`${this.featureName}/load/state`,
-        data.load !== null ? data.load : 'unavailable', true),
+        numericState(data.load), true),
       this.publishState(`${this.featureName}/input_voltage/state`,
-        data.inputVoltage !== null ? data.inputVoltage : 'unavailable', true),
+        numericState(data.inputVoltage), true),
       this.publishState(`${this.featureName}/power_consumption/state`,
-        data.load !== null && data.realPowerNominal !== null
+        numericState(data.load !== null && data.realPowerNominal !== null
           ? Math.round(data.load * data.realPowerNominal / 100)
-          : 'unavailable', true),
+          : null), true),
       // ON = mains power present (OL), OFF = on battery
       this.publishState(`${this.featureName}/power_source/state`,
         data.status.includes('OL') ? 'ON' : 'OFF', true),
     ]);
 
     const periodic = this.periodicBatteryTest();
-    await periodic.tick(new Date(), data.status, data.batteryCharge, () => this.startBatteryTest());
+    await periodic.tick(new Date(), data.status, data.batteryCharge, async () => (await this.startBatteryTest()).ok);
     await this.publishState(`${this.featureName}/test_result/state`, data.testResult ?? 'unavailable', true);
     await this.publishAttributes(`${this.featureName}/test_result/attributes`, {
       last_periodic_test: periodic.lastRun()?.toISOString() ?? null,

@@ -9,6 +9,7 @@ import { MockMqttClient } from '../../../mqtt/__tests__/mocks/MockMqttClient';
 import { execute_argv } from '../../../utils/exec';
 import { runNutInstantCommand } from '../nutInstantCommand';
 import logger from '../../../utils/logger';
+import { ActionResult } from '../../../core/actionResult';
 
 jest.mock('../../../utils/exec', () => ({ execute_argv: jest.fn() }));
 jest.mock('../nutInstantCommand', () => ({ runNutInstantCommand: jest.fn() }));
@@ -49,12 +50,12 @@ afterEach(() => {
 });
 
 const startBatteryTest = (feature: UpsMonitor) =>
-  (feature as unknown as { startBatteryTest: () => Promise<boolean> }).startBatteryTest();
+  feature.startBatteryTest();
 
 describe('UpsMonitor battery test', () => {
   it('never puts the NUT password on a command line', async () => {
-    const ok = await startBatteryTest(new UpsMonitor(new MockMqttClient(), 'ups_monitor'));
-    expect(ok).toBe(true);
+    const result: ActionResult = await startBatteryTest(new UpsMonitor(new MockMqttClient(), 'ups_monitor'));
+    expect(result).toEqual({ ok: true, command: 'test.battery.start.quick' });
     for (const [, args] of mockedExec.mock.calls) {
       expect(args).not.toContain('not-a-real-secret');
     }
@@ -69,8 +70,8 @@ describe('UpsMonitor battery test', () => {
 
   it('reports a refused command as a failed test', async () => {
     mockedRun.mockRejectedValue(new Error('upsd refused INSTCMD: ERR ACCESS-DENIED'));
-    const ok = await startBatteryTest(new UpsMonitor(new MockMqttClient(), 'ups_monitor'));
-    expect(ok).toBe(false);
+    const result = await startBatteryTest(new UpsMonitor(new MockMqttClient(), 'ups_monitor'));
+    expect(result.ok).toBe(false);
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('ACCESS-DENIED'));
   });
 });

@@ -155,4 +155,33 @@ describe('MqttClient retained de-duplication', () => {
     await client.publish('a/state', '42', retained);
     expect(inner.published).toEqual(['a/state']);
   });
+
+  it('sends a removal and the re-declaration that follows it', async () => {
+    const inner = new FakeInnerClient();
+    const client = connectedClient(inner);
+    const config = 'homeassistant/sensor/nivuus/x/config';
+    await client.publish(config, '{"name":"X"}', retained);
+    await client.publish(config, '', retained);
+    await client.publish(config, '{"name":"X"}', retained);
+    expect(inner.published).toEqual([config, config, config]);
+  });
+
+  // The agent is not the only possible writer of a topic: the retired entity sweep empties
+  // a config it sees retained, and must be able to do it again if that config comes back.
+  it('sends again a payload the broker was seen to replace', async () => {
+    const client = new MqttClient({ noWill: true });
+    const inner = new FakeInnerClient();
+    (mqtt.connect as unknown as jest.Mock).mockReturnValue(inner);
+    const connecting = client.connect();
+    inner.emit('connect');
+    await connecting;
+    const config = 'homeassistant/button/nivuus/old/config';
+    await client.publish(config, '', retained);
+    inner.emit('message', config, Buffer.from('{"unique_id":"nivuus_old"}'), { retain: true });
+    await client.publish(config, '', retained);
+    // Seen again unchanged: the broker holds what was sent, nothing to resend.
+    inner.emit('message', config, Buffer.from(''), { retain: true });
+    await client.publish(config, '', retained);
+    expect(inner.published).toEqual([config, config]);
+  });
 });

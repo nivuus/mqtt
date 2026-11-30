@@ -38,6 +38,17 @@ export class RetainedPublishCache {
     }
   }
 
+  /**
+   * The broker delivered `payload` on `topic` (a subscription, a retained replay): if it is
+   * not what was last sent there, someone else wrote the topic, and the next send must go out
+   * whatever it is. The agent is not the only possible writer of its topics.
+   */
+  public observed(topic: string, payload: string): void {
+    if (this.lastPayload.has(topic) && this.lastPayload.get(topic) !== payload) {
+      this.lastPayload.delete(topic);
+    }
+  }
+
   public clear(): void {
     this.lastPayload.clear();
   }

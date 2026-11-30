@@ -154,6 +154,8 @@ export class MqttClient extends EventEmitter implements MqttClientInterface {
     });
 
     this.client.on('message', (topic, payload, packet) => {
+        // What the broker holds on a topic the agent wrote may have changed under it.
+        this.retained.observed(topic, payload.toString());
         this.emit('message', topic, payload, packet as any); // Cast packet if type mismatch
     });
 

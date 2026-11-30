@@ -7,6 +7,7 @@ import {
   getZonePortForwards, getZoneServices, getZonePorts, getZoneMasquerade, getZoneTarget, parseActiveZones,
 } from './firewallZones';
 import { applyBoth, ruleOption, Rule, RuleOp } from '../../features/firewall/firewallRules';
+import { refusalToOpen } from '../../features/firewall/firewallChanges';
 
 // ---- input validation helpers (throw on invalid wizard input) ----
 
@@ -25,8 +26,14 @@ function assertForwardInputs(zone: string, port: string, protocol: string, toPor
 type PortParams = { port: string; protocol?: string; zone?: string };
 type ForwardParams = { port: string; toAddr: string; toPort: string; protocol?: string; zone?: string };
 
-/** Permanent then runtime, never a live reload (see firewallRules.ts); throws on failure. */
+/**
+ * Permanent then runtime, never a live reload (see firewallRules.ts); throws on failure.
+ * An addition obeys the rule the MQTT path obeys (firewallChanges.ts): only in a zone
+ * proven local.
+ */
 async function applyOrThrow(zone: string, change: { op: RuleOp; rule: Rule }): Promise<void> {
+  const refusal = change.op === 'add' ? await refusalToOpen(zone, 'wizard') : null;
+  if (refusal) throw new Error(`Refused (${refusal.detail}${refusal.interface ? `, ${refusal.interface}` : ''})`);
   const outcome = await applyBoth([`--zone=${zone}`, ruleOption(change.op, change.rule)]);
   if (!outcome.ok) throw new Error(`firewall-cmd failed (${outcome.failed}): ${outcome.detail}`);
 }

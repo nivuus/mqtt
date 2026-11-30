@@ -43,10 +43,12 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('SystemdServices restart command', () => {
-  it('declares the press payload it requires in the button discovery', () => {
-    const button = client.publishedMessages.find((m) =>
-      m.topic === 'homeassistant/button/nivuus/nivuus_service_firewalld_restart/config');
-    expect(JSON.parse(String(button!.message))).toMatchObject({ command_topic: RESTART_TOPIC, payload_press: 'PRESS' });
+  it('declares no restart button: restarting is the admin-only action', () => {
+    const buttons = client.publishedMessages.filter((m) => m.topic.startsWith('homeassistant/button/') && String(m.message));
+    expect(buttons.map((m) => m.topic)).toEqual([]);
+    // The status sensors stay.
+    expect(client.publishedMessages.some((m) =>
+      m.topic === 'homeassistant/sensor/nivuus/nivuus_service_firewalld_status/config' && String(m.message))).toBe(true);
   });
 
   it.each([
