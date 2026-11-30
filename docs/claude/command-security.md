@@ -127,9 +127,16 @@ Assistant, through another door:
 | `update` entity per container | `docker_updates/<service>/command` (`INSTALL`) | same |
 | button | `pppoe_credentials/command/test_connection` | reads whether the link is active; changes nothing |
 
-The MQTT buttons and the guest VPN switch of the host actions are still declared: once the
-broker denies their topics to Home Assistant, using them from Home Assistant does nothing, without
-an error. Withdrawing their discovery is the owner's call (it deletes their entity ids).
+The MQTT buttons and the guest VPN switch of the host actions are **no longer declared**
+(owner's decision, 2026-11-30): once the broker denies their topics to Home Assistant they would
+do nothing, without an error. `src/homeassistant/discovery/retiredEntities.ts` empties their
+retained configs at every connection, whichever feature declared them (the UPS feature is off in
+production, its button still retained). The guest VPN choice is read from the read-only
+`binary_sensor` `guest_vpn_enabled` (same state topic as the former switch). The MQTT commands
+themselves stay, for the agent's and the operator's accounts.
+
+No household delegation (owner's decision, 2026-11-30): VM start and the guest VPN stay
+admin-only, with no helper or automation that would let other accounts trigger them.
 
 Once the broker denials are in place, the `text`, `select` and `button` entities of the three
 forms still exist in Home Assistant and do nothing when used from it (the broker drops the

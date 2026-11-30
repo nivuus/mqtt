@@ -100,19 +100,8 @@ export class VmManager extends BaseFeature {
           entity_category: 'diagnostic' as 'diagnostic',
         });
 
-        // VM Control Buttons (Start, Stop, Restart)
-        const actions = ['start', 'stop', 'restart'];
-        const icons: { [key: string]: string } = { start: 'mdi:play', stop: 'mdi:stop', restart: 'mdi:restart' };
-
-        for (const action of actions) {
-          await this.publishEntityDiscovery('button', `${vmObjectId}_${action}`, {
-            name: `${baseName} ${action.charAt(0).toUpperCase() + action.slice(1)} Button`,
-            command_topic: this.prefixTopic(`${this.featureName}/${vmObjectId}/command`),
-            payload_press: action.toUpperCase(), // e.g., START, STOP, RESTART
-            icon: icons[action],
-            entity_category: 'config' as 'config',
-          });
-        }
+        // No start/stop/restart buttons: powering a VM is the admin-only action
+        // (features/admin), and RetiredEntitySweeper withdraws the buttons once declared.
         // Publish initial state during discovery
         await this.updateVmState(vm.name, vm.state);
       }

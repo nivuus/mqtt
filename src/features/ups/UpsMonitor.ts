@@ -121,13 +121,7 @@ export class UpsMonitor extends BaseFeature {
         icon: 'mdi:battery-check',
         entity_category: 'diagnostic' as 'diagnostic',
       }),
-      this.publishEntityDiscovery('button', 'battery_test', {
-        name: `${baseName} Battery Test`,
-        command_topic: `${this.featureName}/command/battery_test`,
-        payload_press: 'TEST',
-        icon: 'mdi:battery-heart-variant',
-        entity_category: 'config' as 'config',
-      }),
+      // No test button: starting the battery test is the admin-only action (features/admin).
     ]);
   }
 

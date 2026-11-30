@@ -73,22 +73,8 @@ export class SystemdServices extends BaseFeature {
       const discoveryTopic = this.entityDiscoveryTopic('sensor', statusPayload.unique_id);
       await this.mqttClient.publish(discoveryTopic, JSON.stringify(statusPayload), { qos: 1, retain: true });
 
-      // Restart button
-      const restartPayload: HaDiscoveryPayload = {
-        unique_id: `${this.deviceInfo.identifiers[0]}_service_${serviceId}_restart`,
-        name: `System Service ${serviceName} Restart Button`,
-        command_topic: this.prefixTopic(`${this.featureName}/${serviceId}/restart`),
-        payload_press: RESTART_PAYLOAD_PRESS,
-        availability_topic: this.availabilityTopic,
-        payload_available: this.payloadAvailable,
-        payload_not_available: this.payloadNotAvailable,
-        device: this.deviceInfo,
-        icon: 'mdi:restart',
-        entity_category: 'config',
-      };
-
-      const restartDiscoveryTopic = this.entityDiscoveryTopic('button', restartPayload.unique_id);
-      await this.mqttClient.publish(restartDiscoveryTopic, JSON.stringify(restartPayload), { qos: 1, retain: true });
+      // No restart button: restarting a unit is the admin-only action (features/admin),
+      // and RetiredEntitySweeper withdraws the button this feature used to declare.
     }
   }
 

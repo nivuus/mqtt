@@ -192,6 +192,10 @@ describe('two changes at once', () => {
 });
 
 describe('admin.wifi_reload', () => {
+  it('replaces the reload button, which the feature no longer declares', () => {
+    expect(client.publishedMessages.filter((m) => /reload_hostapd/.test(m.topic) && String(m.message))).toEqual([]);
+  });
+
   it('reloads hostapd as the reload button does, and reports it on the last-action sensor', async () => {
     expect(await admin('wifi_reload', {})).toEqual({ ok: true, applied: 'reload' });
     client.simulateMessage(TOPIC('command/reload_hostapd'), 'RELOAD_HOSTAPD');

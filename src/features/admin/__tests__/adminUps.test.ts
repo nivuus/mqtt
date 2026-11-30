@@ -62,6 +62,10 @@ afterEach(() => {
 });
 
 describe('admin.ups_battery_test', () => {
+  it('replaces the test button, which the feature no longer declares', () => {
+    expect(client.publishedMessages.filter((m) => m.topic.startsWith('homeassistant/button/') && String(m.message))).toEqual([]);
+  });
+
   it('starts the quick test, as the button does, and never answers the NUT password', async () => {
     const answer = await admin();
     expect(answer).toEqual({ ok: true, command: 'test.battery.start.quick' });

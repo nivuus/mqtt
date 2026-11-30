@@ -74,7 +74,8 @@ export function wan(ifaces, ppp) {
 
 export function guestVpn(q) {
   return {
-    switch: q.id('guest_vpn_switch'),
+    // The owner's choice, read-only (switching is the admin action nivuus_wizard.set_guest_vpn).
+    enabled: q.id('guest_vpn_enabled'),
     state: q.id('guest_vpn_state'),
     exitIp: q.id('guest_vpn_exit_ip'),
     onOrange: q.id('guest_vpn_on_orange'),

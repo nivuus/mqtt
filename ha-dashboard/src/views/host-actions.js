@@ -1,13 +1,13 @@
 // The controls that act on the host: restart a service, power a VM, reload hostapd,
 // test the UPS battery, switch the guest VPN.
 //
-// The agent also exposes them as MQTT buttons and a switch, but any Home Assistant user
-// can press those: the broker sees one client for all of them. These rows call the
-// admin-only actions of nivuus_wizard instead, and only the ones the loaded integration
+// They used to be MQTT buttons and a switch, which any Home Assistant user could press:
+// the broker sees one client for all of them. The agent no longer declares them; these
+// rows call the admin-only actions of nivuus_wizard instead, and only the ones the loaded integration
 // offers, so an older integration shows no control rather than one that fails.
 //
 // Each control is keyed on the entity that reads the thing it acts on (a service's status,
-// a VM's state), never on the MQTT button: the buttons can be withdrawn without hiding them.
+// a VM's state, the guest VPN choice).
 
 import { DOMAIN } from '../edit/admin-service.js';
 import { adminAction, adminRow, adminTap, row } from '../cards.js';
@@ -52,19 +52,16 @@ export const reloadWifiRow = (w, t, offers) => adminRow(w.summary && offers('rel
 export const upsTestRow = (u, t, offers) => adminRow(u.status && offers('test_ups_battery'),
   t('action.upsTest'), 'mdi:battery-sync', t('action.run'), adminTap('test_ups_battery', {}, t('confirm.upsTest')));
 
-/**
- * The guest VPN switch as a read-only state: no toggle, and no tap either, since its
- * more-info dialog holds a toggle that would publish the MQTT command.
- */
-export const guestVpnState = (v, t) => row(v.switch, t('name.guestVpn'), { type: 'simple-entity', tap_action: { action: 'none' } });
+/** The owner's guest VPN choice: a read-only sensor (the agent declares no switch). */
+export const guestVpnState = (v, t) => row(v.enabled, t('name.guestVpn'));
 
 /** The guest VPN: its state, then the one action that changes it. */
 export function guestVpnRows(v, t, offers) {
-  const shown = v.switch && offers('set_guest_vpn');
-  const only = (condition, r) => r && { type: 'conditional', conditions: [{ condition: 'state', entity: v.switch, ...condition }], row: r };
+  const shown = v.enabled && offers('set_guest_vpn');
+  const only = (condition, r) => r && { type: 'conditional', conditions: [{ condition: 'state', entity: v.enabled, ...condition }], row: r };
   return [
     guestVpnState(v, t),
-    // Not "off": before any choice is saved the switch is unknown, and it must be possible to turn it on.
+    // Not "off": before any choice is saved the sensor is unknown, and it must be possible to turn it on.
     only({ state_not: 'on' }, adminRow(shown, t('action.vpnOn'), 'mdi:shield-lock', t('action.turnOn'),
       adminTap('set_guest_vpn', { enabled: true }))),
     only({ state: 'on' }, adminRow(shown, t('action.vpnOff'), 'mdi:shield-off-outline', t('action.turnOff'),
