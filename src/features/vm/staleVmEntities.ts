@@ -2,8 +2,10 @@
 //
 // Which retained VM entities belong to a VM libvirt no longer has.
 //
-// VmManager publishes one state sensor and three buttons per VM, all with
-// retained discovery and a retained state. It used to forget a VM the moment
+// VmManager publishes one state sensor per VM (its three power buttons were
+// retired on 2026-11-30, see homeassistant/discovery/retiredEntities.ts), with
+// retained discovery and a retained state. The button suffixes stay known here
+// so a gone VM's leftovers are still recognised. It used to forget a VM the moment
 // virsh stopped listing it, so a deleted VM stayed in Home Assistant forever
 // with its last state: "Windows-LTSC-test", a test guest removed after the
 // installer's acceptance run, still read "running" months later. Reading the

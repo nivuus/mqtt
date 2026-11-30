@@ -71,7 +71,6 @@ export function ups(q) {
     inputVoltage: q.id('ups_monitor_input_voltage'),
     consumption: q.id('ups_monitor_power_consumption'),
     testResult: q.id('ups_monitor_test_result'),
-    testButton: q.id('ups_monitor_battery_test'),
   };
 }
 

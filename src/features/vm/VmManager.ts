@@ -5,6 +5,7 @@ import { MqttClient, FeatureConfig } from '../../core/types';
 import { execute_argv } from '../../utils/exec';
 import { Validators, rejectInvalid } from '../../utils/validators';
 import logger from '../../utils/logger';
+import { ActionResult, failure } from '../../core/actionResult';
 import { runVmAction } from './virshLifecycle';
 import { vmEntityFromDiscovery, isStale } from './staleVmEntities';
 
@@ -27,6 +28,22 @@ export class VmManager extends BaseFeature {
     super(mqttClient, featureName);
     this.featureConfig = this.agentConfig.features[featureName] as VmManagerFeatureConfig ||
                          { enabled: true, update_interval_seconds: 60 };
+  }
+
+  /**
+   * The VMs libvirt knows, or undefined when virsh could not be read. execute_argv never
+   * rejects, so a failed virsh (libvirtd down or restarting) has to be told apart here from
+   * an empty list: taken as "no VM", it withdrew every VM entity from Home Assistant.
+   */
+  private async listVms(): Promise<VmInfo[] | undefined> {
+    const result = await execute_argv('virsh', ['-c', 'qemu:///system', 'list', '--all']);
+    // execute_argv runs children with LC_ALL=C.utf8, so the header is not localized.
+    const header = result.stdout.split('\n')[0] ?? '';
+    if (result.exitCode !== 0 || !/^\s*Id\s+Name\s+State\s*$/.test(header)) {
+      logger.warn(`[${this.featureName}] 'virsh list --all' could not be read (exit code ${result.exitCode}): ${result.stderr.trim()}`);
+      return undefined;
+    }
+    return this.parseVirshList(result.stdout);
   }
 
   private parseVirshList(output: string): VmInfo[] {
@@ -56,14 +73,12 @@ export class VmManager extends BaseFeature {
     // Discovery will be dynamic based on VMs found.
     // We'll create a sensor for each VM's state and control buttons.
     let vmsToMonitor: VmInfo[] = [];
+    // Until virsh answers, nothing is known to be gone (see isStale()).
+    this.liveVmObjectIds = undefined;
     try {
       logger.debug(`[${this.featureName}] Discovering VMs with 'virsh list --all'`);
-      const virshListOutput = await execute_argv('virsh', ['-c', 'qemu:///system', 'list', '--all']);
-      logger.debug(`[${this.featureName}] 'virsh list --all' raw output:`, virshListOutput.stdout);
-      if (virshListOutput.stderr) {
-        logger.warn(`[${this.featureName}] 'virsh list --all' stderr during discovery:`, virshListOutput.stderr);
-      }
-      const vms = this.parseVirshList(virshListOutput.stdout);
+      const vms = await this.listVms();
+      if (!vms) return; // skip this round: the next restart or reconnection retries
       logger.debug(`[${this.featureName}] Parsed VMs:`, JSON.stringify(vms, null, 2));
 
       vmsToMonitor = this.featureConfig.vm_names && this.featureConfig.vm_names.length > 0
@@ -85,19 +100,8 @@ export class VmManager extends BaseFeature {
           entity_category: 'diagnostic' as 'diagnostic',
         });
 
-        // VM Control Buttons (Start, Stop, Restart)
-        const actions = ['start', 'stop', 'restart'];
-        const icons: { [key: string]: string } = { start: 'mdi:play', stop: 'mdi:stop', restart: 'mdi:restart' };
-
-        for (const action of actions) {
-          await this.publishEntityDiscovery('button', `${vmObjectId}_${action}`, {
-            name: `${baseName} ${action.charAt(0).toUpperCase() + action.slice(1)} Button`,
-            command_topic: this.prefixTopic(`${this.featureName}/${vmObjectId}/command`),
-            payload_press: action.toUpperCase(), // e.g., START, STOP, RESTART
-            icon: icons[action],
-            entity_category: 'config' as 'config',
-          });
-        }
+        // No start/stop/restart buttons: powering a VM is the admin-only action
+        // (features/admin), and RetiredEntitySweeper withdraws the buttons once declared.
         // Publish initial state during discovery
         await this.updateVmState(vm.name, vm.state);
       }
@@ -113,18 +117,18 @@ export class VmManager extends BaseFeature {
   protected async setup(): Promise<void> {
     // Subscribe to command topics for all potential VMs.
     // A more optimized approach might subscribe only to discovered/configured VMs.
+    // A failed subscription fails setup(): BaseFeature.start() logs it and the
+    // next broker connection restarts the feature.
     const commandTopicPattern = this.prefixTopic(`${this.featureName}/+/command`); // '+' is wildcard for VM name
-    this.mqttClient.subscribe(commandTopicPattern, undefined, (err: Error | null) => {
-      if (err) {
-        logger.error(`Failed to subscribe to VM command topics (${commandTopicPattern}):`, err);
-      }
+    await this.mqttClient.subscribe(commandTopicPattern);
+    this.listenToCommands(this.handleCommand.bind(this));
+    // Discovery configs are retained state, replayed on purpose: not a command listener.
+    this.listenToMessages(async (topic, payload) => {
+      if (topic.startsWith('homeassistant/') && topic.endsWith('/config')) await this.withdrawStaleVm(topic, payload.toString());
     });
-    this.listenToMessages(this.handleMqttMessage.bind(this));
     // The broker sends back every retained discovery config of this device:
     // withdrawStaleVm() removes those of VMs libvirt no longer has.
-    this.mqttClient.subscribe(this.discoveryPattern, { qos: 1 }, (err: Error | null) => {
-      if (err) logger.error(`Failed to subscribe to ${this.discoveryPattern}:`, err);
-    });
+    await this.mqttClient.subscribe(this.discoveryPattern, { qos: 1 });
   }
 
   private get discoveryPattern(): string {
@@ -143,12 +147,8 @@ export class VmManager extends BaseFeature {
     }
   }
 
-  private async handleMqttMessage(topic: string, payload: Buffer): Promise<void> {
+  private async handleCommand(topic: string, payload: Buffer): Promise<void> {
     const message = payload.toString();
-    if (topic.startsWith('homeassistant/') && topic.endsWith('/config')) {
-      await this.withdrawStaleVm(topic, message);
-      return;
-    }
     // Topic structure: .../vm_manager/<vm_object_id>/command
     const topicParts = topic.split('/');
     if (topicParts.length < 3) return; // Not a valid command topic for this feature
@@ -161,35 +161,42 @@ export class VmManager extends BaseFeature {
       return;
     }
 
-    const vmName = vmObjectIdSegment; // Assuming objectId is the VM name for simplicity here
-    const action = message.toLowerCase(); // START -> start
+    // MQTT carries the button's payload (START); runCommand takes the action's name (start).
+    await this.runCommand(vmObjectIdSegment, message.toLowerCase());
+  }
 
-    logger.info(`Received command '${action}' for VM '${vmName}'.`);
-
-    // vmName comes from the MQTT topic — validate strictly before it reaches virsh.
+  /**
+   * Starts, stops (ACPI) or restarts the VM named by its object id. The MQTT buttons and the
+   * admin action (features/admin) both come here. Answers virsh's own message on failure,
+   * and publishes the VM's real state either way.
+   */
+  public async runCommand(vmName: string, command: string): Promise<ActionResult> {
+    logger.info(`Received command '${command}' for VM '${vmName}'.`);
+    // vmName comes from an MQTT topic or an admin request: validate strictly before it reaches virsh.
     if (!Validators.isVmName(vmName)) {
       rejectInvalid('vm_name', vmName, this.featureName);
-      return;
+      return failure('invalid', 'vm');
     }
-
-    // MQTT exposes start/stop/restart only; virshLifecycle holds the argv and the ACPI note.
-    if (action !== 'start' && action !== 'stop' && action !== 'restart') {
-      logger.warn(`Unknown action '${action}' for VM '${vmName}'.`);
-      return;
+    // Start, stop and restart only; virshLifecycle holds the argv and the ACPI note.
+    if (command !== 'start' && command !== 'stop' && command !== 'restart') {
+      logger.warn(`Unknown action '${command}' for VM '${vmName}'.`);
+      return failure('invalid', 'command');
     }
 
     try {
       // Passed as argv (no shell) so the VM name cannot inject a command; throws on failure.
-      const cmdResult = await runVmAction(action, vmName);
-      if (cmdResult.stderr.trim()) logger.warn(`VM '${vmName}': ${action} stderr: ${cmdResult.stderr.trim()}`);
-      logger.info(`VM '${vmName}': ${action} sent. Triggering update. Output: ${cmdResult.stdout.trim()}`);
+      const cmdResult = await runVmAction(command, vmName);
+      if (cmdResult.stderr.trim()) logger.warn(`VM '${vmName}': ${command} stderr: ${cmdResult.stderr.trim()}`);
+      logger.info(`VM '${vmName}': ${command} sent. Triggering update. Output: ${cmdResult.stdout.trim()}`);
       await this.updateVmState(vmName);
+      return { ok: true, vm: vmName, command };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error(`VM '${vmName}': ${action} failed: ${errorMessage}`);
+      logger.error(`VM '${vmName}': ${command} failed: ${errorMessage}`);
       // The VM's real state is unchanged by a refused command (e.g. START on a running VM):
       // publish it, with the failure as an attribute.
       await this.updateVmState(vmName, undefined, `Command failed: ${errorMessage}`);
+      return failure('virsh', errorMessage);
     }
   }
 
@@ -202,11 +209,8 @@ export class VmManager extends BaseFeature {
         // If no specific VMs are configured, discover all and update them
         try {
             logger.debug(`[${this.featureName}] Updating all VMs: fetching list with 'virsh list --all'`);
-            const virshListOutput = await execute_argv('virsh', ['-c', 'qemu:///system', 'list', '--all']);
-             if (virshListOutput.stderr) {
-                logger.warn(`[${this.featureName}] 'virsh list --all' stderr during update:`, virshListOutput.stderr);
-            }
-            const allVms = this.parseVirshList(virshListOutput.stdout);
+            const allVms = await this.listVms();
+            if (!allVms) return; // states stay as last published until virsh answers
             vmsToMonitorNames = allVms.map(vm => vm.name);
         } catch (error: any) {
             const errorMessage = error.message || 'Unknown error listing VMs during update';
@@ -233,13 +237,12 @@ export class VmManager extends BaseFeature {
             // Using 'virsh dominfo' might be more reliable for a single VM's state
             // However, 'virsh list --all' is also fine if we parse it correctly.
             // For simplicity, let's stick to 'virsh list --all' and parse.
-            const virshListOutput = await execute_argv('virsh', ['-c', 'qemu:///system', 'list', '--all']);
-            if (virshListOutput.stderr && !virshListOutput.stderr.includes("Domain not found")) { // Ignore "Domain not found" if VM was deleted
-                logger.warn(`[${this.featureName}] 'virsh list --all' stderr while fetching state for ${vmName}:`, virshListOutput.stderr);
-            }
-            const vms = this.parseVirshList(virshListOutput.stdout);
-            const vmInfo = vms.find(v => v.name === vmName);
-            if (vmInfo) {
+            const vms = await this.listVms();
+            const vmInfo = vms?.find(v => v.name === vmName);
+            if (!vms) {
+                currentState = 'error';
+                attributes.error = 'virsh could not be read';
+            } else if (vmInfo) {
                 currentState = vmInfo.state;
                 attributes.id = vmInfo.id; // Add ID as an attribute
             } else {
@@ -256,9 +259,7 @@ export class VmManager extends BaseFeature {
     } else {
         // If state is provided (e.g., from initial discovery), try to get ID
         try {
-            const virshListOutput = await execute_argv('virsh', ['-c', 'qemu:///system', 'list', '--all']);
-            const vms = this.parseVirshList(virshListOutput.stdout);
-            const vmInfo = vms.find(v => v.name === vmName);
+            const vmInfo = (await this.listVms())?.find(v => v.name === vmName);
             if (vmInfo) attributes.id = vmInfo.id;
         } catch { /* ignore, ID is optional here */ }
     }

@@ -1,9 +1,10 @@
 // "Performance": history first, then one list per component.
 
-import { list, row, buttonRow, history, section, view } from '../cards.js';
+import { list, row, history, section, view } from '../cards.js';
 import { CORE_CARD_TYPE } from '../cpu-cores-card.js';
+import { upsTestRow } from './host-actions.js';
 
-export function performance(m, t) {
+export function performance(m, t, offers) {
   const u = m.ups;
   return view('performance', t('view.performance'), [
     section([
@@ -53,7 +54,7 @@ export function performance(m, t) {
         row(u.consumption, t('name.consumption')),
         row(u.inputVoltage, t('name.inputVoltage')),
         row(u.testResult, t('name.upsTestResult')),
-        buttonRow(u.testButton, t('action.upsTest'), 'mdi:battery-sync', t('action.run'), t('confirm.upsTest')),
+        upsTestRow(u, t, offers),
       ]),
     ]),
   ], { max_columns: 2 });
