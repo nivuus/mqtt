@@ -35,6 +35,7 @@ import { GuestVpn } from '../features/vpn/GuestVpn';
 import { registerGuestVpnHandlers } from '../features/vpn/vpnWebSocketHandlers';
 import { registerAdminHandlers } from '../features/admin/adminWebSocketHandlers';
 import { discoveryTopic } from '../homeassistant/discovery/discoveryTopic';
+import { RetiredEntitySweeper } from '../homeassistant/discovery/retiredEntities';
 
 type FeatureConstructor = new (mqttClient: MqttClientInterface, featureName: string) => BaseFeature;
 
@@ -79,6 +80,8 @@ export class Agent {
   private webSocketServer: WebSocketServer | null = null;
   private wizardHandler: WizardHandler | null = null;
   private haBirth!: HaBirthWatcher;
+  // Empties the retained discovery of the entities the agent no longer declares.
+  private retiredEntities!: RetiredEntitySweeper;
 
   constructor() {
     this.config = getConfigManager().config;
@@ -148,6 +151,7 @@ export class Agent {
     logger.info('Starting agent...');
     this.initializeMqttClient(); // Initialize (or mock) MQTT client
     this.haBirth = new HaBirthWatcher(this.mqttClient, () => this.restartFeatures());
+    this.retiredEntities = new RetiredEntitySweeper(this.mqttClient, this.deviceInfo.identifiers[0]);
     await this.initializeWebSocketServer(); // Initialize WebSocket server for Wizard API
 
     // Setup MQTT event handlers
@@ -222,6 +226,11 @@ export class Agent {
     
     logger.info(`Agent status published: ${this.payloadAvailable}`);
     
+    try {
+      await this.retiredEntities.subscribe();
+    } catch (error) {
+      logger.error('Could not subscribe to the device discovery configs:', error);
+    }
     try {
       await this.haBirth.subscribe();
     } catch (error) {

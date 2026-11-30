@@ -860,33 +860,9 @@
 },
 {
 "disabled_by": null,
-"entity_id": "button.nivuus_nivuus_reload_hostapd",
-"platform": "mqtt",
-"unique_id": "nivuus_hostapd_manager_reload_hostapd_btn"
-},
-{
-"disabled_by": null,
 "entity_id": "sensor.linux_system_agent_linux_system_agent_vm_windows_state",
 "platform": "mqtt",
 "unique_id": "nivuus_vm_manager_Windows_state"
-},
-{
-"disabled_by": null,
-"entity_id": "button.linux_system_agent_linux_system_agent_vm_windows_start",
-"platform": "mqtt",
-"unique_id": "nivuus_vm_manager_Windows_start"
-},
-{
-"disabled_by": null,
-"entity_id": "button.linux_system_agent_linux_system_agent_vm_windows_stop",
-"platform": "mqtt",
-"unique_id": "nivuus_vm_manager_Windows_stop"
-},
-{
-"disabled_by": null,
-"entity_id": "button.linux_system_agent_linux_system_agent_vm_windows_restart",
-"platform": "mqtt",
-"unique_id": "nivuus_vm_manager_Windows_restart"
 },
 {
 "disabled_by": null,
@@ -1190,21 +1166,9 @@
 },
 {
 "disabled_by": null,
-"entity_id": "button.nivuus_nivuus_restart_docker",
-"platform": "mqtt",
-"unique_id": "nivuus_service_docker_restart"
-},
-{
-"disabled_by": null,
 "entity_id": "sensor.nivuus_nivuus_libvirtd_status",
 "platform": "mqtt",
 "unique_id": "nivuus_service_libvirtd_status"
-},
-{
-"disabled_by": null,
-"entity_id": "button.nivuus_nivuus_restart_libvirtd",
-"platform": "mqtt",
-"unique_id": "nivuus_service_libvirtd_restart"
 },
 {
 "disabled_by": null,
@@ -1214,21 +1178,9 @@
 },
 {
 "disabled_by": null,
-"entity_id": "button.nivuus_nivuus_restart_firewalld",
-"platform": "mqtt",
-"unique_id": "nivuus_service_firewalld_restart"
-},
-{
-"disabled_by": null,
 "entity_id": "sensor.nivuus_nivuus_hostapd_status",
 "platform": "mqtt",
 "unique_id": "nivuus_service_hostapd_status"
-},
-{
-"disabled_by": null,
-"entity_id": "button.nivuus_nivuus_restart_hostapd",
-"platform": "mqtt",
-"unique_id": "nivuus_service_hostapd_restart"
 },
 {
 "disabled_by": null,
@@ -1238,21 +1190,9 @@
 },
 {
 "disabled_by": null,
-"entity_id": "button.nivuus_nivuus_restart_networkmanager",
-"platform": "mqtt",
-"unique_id": "nivuus_service_networkmanager_restart"
-},
-{
-"disabled_by": null,
 "entity_id": "sensor.nivuus_nivuus_mosquitto_status",
 "platform": "mqtt",
 "unique_id": "nivuus_service_mosquitto_status"
-},
-{
-"disabled_by": null,
-"entity_id": "button.nivuus_nivuus_restart_mosquitto",
-"platform": "mqtt",
-"unique_id": "nivuus_service_mosquitto_restart"
 },
 {
 "disabled_by": null,
@@ -1427,12 +1367,6 @@
 "entity_id": "binary_sensor.nivuus_ups_power_source",
 "platform": "mqtt",
 "unique_id": "nivuus_ups_monitor_power_source"
-},
-{
-"disabled_by": null,
-"entity_id": "button.nivuus_ups_battery_test",
-"platform": "mqtt",
-"unique_id": "nivuus_ups_monitor_battery_test"
 },
 {
 "disabled_by": null,
@@ -1775,24 +1709,6 @@
 "entity_id": "sensor.nivuus_vm_windows_ltsc_test_state_sensor",
 "platform": "mqtt",
 "unique_id": "nivuus_vm_manager_Windows-LTSC-test_state"
-},
-{
-"disabled_by": null,
-"entity_id": "button.nivuus_vm_windows_ltsc_test_start_button",
-"platform": "mqtt",
-"unique_id": "nivuus_vm_manager_Windows-LTSC-test_start"
-},
-{
-"disabled_by": null,
-"entity_id": "button.nivuus_vm_windows_ltsc_test_stop_button",
-"platform": "mqtt",
-"unique_id": "nivuus_vm_manager_Windows-LTSC-test_stop"
-},
-{
-"disabled_by": null,
-"entity_id": "button.nivuus_vm_windows_ltsc_test_restart_button",
-"platform": "mqtt",
-"unique_id": "nivuus_vm_manager_Windows-LTSC-test_restart"
 },
 {
 "disabled_by": null,
@@ -2480,12 +2396,6 @@
 },
 {
 "disabled_by": null,
-"entity_id": "switch.nivuus_network_guest_vpn_switch",
-"platform": "mqtt",
-"unique_id": "nivuus_guest_vpn_switch"
-},
-{
-"disabled_by": null,
 "entity_id": "sensor.nivuus_network_guest_vpn_state_sensor",
 "platform": "mqtt",
 "unique_id": "nivuus_guest_vpn_state"
@@ -2513,6 +2423,12 @@
 "entity_id": "sensor.other",
 "platform": "mqtt",
 "unique_id": "other_thing"
+},
+{
+"disabled_by": null,
+"entity_id": "binary_sensor.nivuus_network_guest_vpn_enabled_sensor",
+"platform": "mqtt",
+"unique_id": "nivuus_guest_vpn_enabled"
 }
 ],
 "states": {
@@ -2591,21 +2507,6 @@
 "entity_id": "button.linux_system_agent_linux_system_agent_system_updates_check_now",
 "state": "unknown"
 },
-"button.linux_system_agent_linux_system_agent_vm_windows_restart": {
-"attributes": {},
-"entity_id": "button.linux_system_agent_linux_system_agent_vm_windows_restart",
-"state": "unknown"
-},
-"button.linux_system_agent_linux_system_agent_vm_windows_start": {
-"attributes": {},
-"entity_id": "button.linux_system_agent_linux_system_agent_vm_windows_start",
-"state": "unknown"
-},
-"button.linux_system_agent_linux_system_agent_vm_windows_stop": {
-"attributes": {},
-"entity_id": "button.linux_system_agent_linux_system_agent_vm_windows_stop",
-"state": "unknown"
-},
 "button.nivuus_network_firewall_add_forward_button": {
 "attributes": {},
 "entity_id": "button.nivuus_network_firewall_add_forward_button",
@@ -2651,11 +2552,6 @@
 "entity_id": "button.nivuus_nivuus_add_service",
 "state": "unknown"
 },
-"button.nivuus_nivuus_reload_hostapd": {
-"attributes": {},
-"entity_id": "button.nivuus_nivuus_reload_hostapd",
-"state": "unknown"
-},
 "button.nivuus_nivuus_remove_port": {
 "attributes": {},
 "entity_id": "button.nivuus_nivuus_remove_port",
@@ -2666,36 +2562,6 @@
 "entity_id": "button.nivuus_nivuus_remove_service",
 "state": "unknown"
 },
-"button.nivuus_nivuus_restart_docker": {
-"attributes": {},
-"entity_id": "button.nivuus_nivuus_restart_docker",
-"state": "unknown"
-},
-"button.nivuus_nivuus_restart_firewalld": {
-"attributes": {},
-"entity_id": "button.nivuus_nivuus_restart_firewalld",
-"state": "unknown"
-},
-"button.nivuus_nivuus_restart_hostapd": {
-"attributes": {},
-"entity_id": "button.nivuus_nivuus_restart_hostapd",
-"state": "unknown"
-},
-"button.nivuus_nivuus_restart_libvirtd": {
-"attributes": {},
-"entity_id": "button.nivuus_nivuus_restart_libvirtd",
-"state": "unknown"
-},
-"button.nivuus_nivuus_restart_mosquitto": {
-"attributes": {},
-"entity_id": "button.nivuus_nivuus_restart_mosquitto",
-"state": "unknown"
-},
-"button.nivuus_nivuus_restart_networkmanager": {
-"attributes": {},
-"entity_id": "button.nivuus_nivuus_restart_networkmanager",
-"state": "unknown"
-},
 "button.nivuus_nivuus_save_pppoe_credentials": {
 "attributes": {},
 "entity_id": "button.nivuus_nivuus_save_pppoe_credentials",
@@ -2704,26 +2570,6 @@
 "button.nivuus_nivuus_test_pppoe_connection": {
 "attributes": {},
 "entity_id": "button.nivuus_nivuus_test_pppoe_connection",
-"state": "unknown"
-},
-"button.nivuus_ups_battery_test": {
-"attributes": {},
-"entity_id": "button.nivuus_ups_battery_test",
-"state": "unknown"
-},
-"button.nivuus_vm_windows_ltsc_test_restart_button": {
-"attributes": {},
-"entity_id": "button.nivuus_vm_windows_ltsc_test_restart_button",
-"state": "unknown"
-},
-"button.nivuus_vm_windows_ltsc_test_start_button": {
-"attributes": {},
-"entity_id": "button.nivuus_vm_windows_ltsc_test_start_button",
-"state": "unknown"
-},
-"button.nivuus_vm_windows_ltsc_test_stop_button": {
-"attributes": {},
-"entity_id": "button.nivuus_vm_windows_ltsc_test_stop_button",
 "state": "unknown"
 },
 "select.nivuus_network_firewall_enp15s0_zone_select": {
@@ -4439,11 +4285,6 @@
 "entity_id": "sensor.nivuus_windows_disk_c_write_speed",
 "state": "unknown"
 },
-"switch.nivuus_network_guest_vpn_switch": {
-"attributes": {},
-"entity_id": "switch.nivuus_network_guest_vpn_switch",
-"state": "on"
-},
 "text.nivuus_network_wifi_guest_ssid": {
 "attributes": {},
 "entity_id": "text.nivuus_network_wifi_guest_ssid",
@@ -4578,6 +4419,11 @@
 "attributes": {},
 "entity_id": "update.nivuus_system_apt",
 "state": "off"
+},
+"binary_sensor.nivuus_network_guest_vpn_enabled_sensor": {
+"attributes": {},
+"entity_id": "binary_sensor.nivuus_network_guest_vpn_enabled_sensor",
+"state": "on"
 }
 }
 }

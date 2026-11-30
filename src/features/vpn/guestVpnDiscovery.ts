@@ -22,7 +22,7 @@ export function guestVpnTopics(feature: string) {
 }
 
 export interface EntityDefinition {
-  component: 'switch' | 'sensor' | 'binary_sensor';
+  component: 'sensor' | 'binary_sensor';
   objectId: string;
   payload: Partial<HaDiscoveryPayload>;
 }
@@ -30,11 +30,14 @@ export interface EntityDefinition {
 export function guestVpnEntities(feature: string): EntityDefinition[] {
   const t = guestVpnTopics(feature);
   return [
+    // The owner's choice, read-only. Switching is the admin-only action (features/admin): a
+    // switch entity here would let any Home Assistant user flip it. Same state topic as the
+    // former switch; "None" (no choice saved yet) reads as unknown.
     {
-      component: 'switch', objectId: 'switch',
+      component: 'binary_sensor', objectId: 'enabled',
       payload: {
-        name: 'Network Guest VPN Switch', state_topic: t.switchState, command_topic: t.switchSet,
-        payload_on: 'ON', payload_off: 'OFF', state_on: 'ON', state_off: 'OFF', icon: 'mdi:vpn',
+        name: 'Network Guest VPN Enabled Sensor', state_topic: t.switchState,
+        payload_on: 'ON', payload_off: 'OFF', icon: 'mdi:vpn',
       },
     },
     {
