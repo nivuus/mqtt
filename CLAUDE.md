@@ -380,8 +380,9 @@ token WebSocket (`vpn.*`). Implementation notes: [docs/claude/guest-vpn.md](docs
   `redactArgs: [<index>]` (shown `***` in every log line). Children get `childEnvironment()`,
   the agent's environment without `AGENT_SECRET_ENV_VARS` (broker / NUT / WinRM passwords,
   wizard token). The configuration is logged through `describeConfig()`, credentials masked.
-- WinRM goes through `winrm-client` (`src/utils/winrm.ts`), which rejects on failure. Its
-  abandoned ancestor `nodejs-winrm` *returned* the Error, which callers then parsed as output.
+- WinRM goes through the console's `winvm` (`src/utils/winrm.ts`), which rejects on a client
+  failure and resolves with stdout whatever the remote exit status. Client vs remote is told by
+  stderr, never the exit code (`winrm_exec.py` passes the remote status through unchanged).
 - Publish error messages to `{feature_name}/last_action/state` sensor
 - Log errors with logger.error() for debugging
 - Validate inputs before executing system commands
@@ -424,9 +425,12 @@ placeholder is back but the env drop-in still wins.
 host's power). The battery test command is picked from `upscmd -l`, because models differ:
 the APC Back-UPS BX1600MI has no plain `test.battery.start`, only `.quick` and `.deep`.
 
-**WinRM password follows the same rule** (`WINDOWS_ADMIN_PASSWORD` in `/etc/mqtt-system-agent.env`,
-wins over `windows_vm.password`). `src/utils/winrm.ts` refuses to send an empty or placeholder
-(`CHANGE_ME*`, `${VAR}`) password: WinRM commands reject until the variable is set.
+**The agent holds no WinRM credential.** Guest commands run `/usr/local/bin/winvm`
+(`windows_vm.client`), the console package's pywinrm client, which reads the password file the
+console's `secrets` step writes (`/var/lib/nivuus/guest/secrets/windows-admin.pass`) and logs
+in as `Administrator`. The guest has `Basic = false`, `AllowUnencrypted = false`: a Node client
+without NTLM message encryption (`winrm-client`, removed) gets 401 whatever the password.
+`WINDOWS_ADMIN_PASSWORD` and `windows_vm.{hostname,port,username,password}` are ignored (warned).
 
 **Wizard WebSocket token follows the same rule** (`NIVUUS_WS_TOKEN` in
 `/etc/mqtt-system-agent.env`, ≥ 32 chars, `openssl rand -hex 32`). The channel
