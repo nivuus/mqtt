@@ -35,6 +35,11 @@
     "winrm-client": "^0.0.12",
     "ws": "^8.23.0"
   },
+  "overrides": {
+    "winrm-client": {
+      "fast-xml-parser": "^5.12.1"
+    }
+  },
   "description": "",
   "pkg": {
     "scripts": [
