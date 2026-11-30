@@ -82,9 +82,7 @@ export class VmManager extends BaseFeature {
       if (!vms) return; // skip this round: the next restart or reconnection retries
       logger.debug(`[${this.featureName}] Parsed VMs:`, JSON.stringify(vms, null, 2));
 
-      vmsToMonitor = this.featureConfig.vm_names && this.featureConfig.vm_names.length > 0
-        ? vms.filter(vm => this.featureConfig.vm_names!.includes(vm.name))
-        : vms;
+      vmsToMonitor = this.monitored(vms);
       
       logger.debug(`[${this.featureName}] VMs to monitor after filtering:`, JSON.stringify(vmsToMonitor, null, 2));
       this.liveVmObjectIds = new Set(vmsToMonitor.map((vm) => toObjectId(vm.name)));
@@ -168,39 +166,58 @@ export class VmManager extends BaseFeature {
 
   /**
    * Starts, stops (ACPI) or restarts the VM named by its object id. The MQTT buttons and the
-   * admin action (features/admin) both come here. Answers virsh's own message on failure,
-   * and publishes the VM's real state either way.
+   * admin action (features/admin) both come here, and both name the VM by the object id of
+   * its entities: the topic segment, which is not the libvirt domain name as soon as the name
+   * holds a character outside [a-zA-Z0-9_-] ("win-10.vm" is "win-10_vm"). The domain virsh
+   * acts on is the monitored VM whose object id this is. Answers virsh's own message on
+   * failure, and publishes the VM's real state either way.
    */
-  public async runCommand(vmName: string, command: string): Promise<ActionResult> {
-    logger.info(`Received command '${command}' for VM '${vmName}'.`);
-    // vmName comes from an MQTT topic or an admin request: validate strictly before it reaches virsh.
-    if (!Validators.isVmName(vmName)) {
-      rejectInvalid('vm_name', vmName, this.featureName);
+  public async runCommand(vmObjectId: string, command: string): Promise<ActionResult> {
+    logger.info(`Received command '${command}' for VM '${vmObjectId}'.`);
+    // vmObjectId comes from an MQTT topic or an admin request: validate strictly first.
+    if (!Validators.isVmName(vmObjectId)) {
+      rejectInvalid('vm_name', vmObjectId, this.featureName);
       return failure('invalid', 'vm');
     }
     // Start, stop and restart only; virshLifecycle holds the argv and the ACPI note.
     if (command !== 'start' && command !== 'stop' && command !== 'restart') {
-      logger.warn(`Unknown action '${command}' for VM '${vmName}'.`);
+      logger.warn(`Unknown action '${command}' for VM '${vmObjectId}'.`);
       return failure('invalid', 'command');
+    }
+
+    const vms = await this.listVms();
+    if (!vms) return failure('virsh', 'virsh could not be read');
+    // "a.b" and "a_b" share the object id "a_b": a command must never pick one of them.
+    const matches = this.monitored(vms).filter((candidate) => toObjectId(candidate.name) === vmObjectId);
+    const vm = matches.length === 1 ? matches[0] : undefined;
+    // A name from virsh output is validated too before it is passed back to virsh as argv.
+    if (!vm || !Validators.isVmName(vm.name)) {
+      logger.warn(`[${this.featureName}] ${matches.length} monitored VMs have the object id '${vmObjectId}': command refused.`);
+      return failure('unknown-vm', vmObjectId);
     }
 
     try {
       // Passed as argv (no shell) so the VM name cannot inject a command; throws on failure.
-      const cmdResult = await runVmAction(command, vmName);
-      if (cmdResult.stderr.trim()) logger.warn(`VM '${vmName}': ${command} stderr: ${cmdResult.stderr.trim()}`);
-      logger.info(`VM '${vmName}': ${command} sent. Triggering update. Output: ${cmdResult.stdout.trim()}`);
-      await this.updateVmState(vmName);
-      return { ok: true, vm: vmName, command };
+      const cmdResult = await runVmAction(command, vm.name);
+      if (cmdResult.stderr.trim()) logger.warn(`VM '${vm.name}': ${command} stderr: ${cmdResult.stderr.trim()}`);
+      logger.info(`VM '${vm.name}': ${command} sent. Triggering update. Output: ${cmdResult.stdout.trim()}`);
+      await this.updateVmState(vm.name);
+      return { ok: true, vm: vmObjectId, command };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error(`VM '${vmName}': ${command} failed: ${errorMessage}`);
+      logger.error(`VM '${vm.name}': ${command} failed: ${errorMessage}`);
       // The VM's real state is unchanged by a refused command (e.g. START on a running VM):
       // publish it, with the failure as an attribute.
-      await this.updateVmState(vmName, undefined, `Command failed: ${errorMessage}`);
+      await this.updateVmState(vm.name, undefined, `Command failed: ${errorMessage}`);
       return failure('virsh', errorMessage);
     }
   }
 
+  /** The VMs this feature publishes: those named in vm_names, or all of them. */
+  private monitored(vms: VmInfo[]): VmInfo[] {
+    const names = this.featureConfig.vm_names;
+    return names && names.length > 0 ? vms.filter((vm) => names.includes(vm.name)) : vms;
+  }
 
   protected async update(): Promise<void> {
     let vmsToMonitorNames: string[] = [];
