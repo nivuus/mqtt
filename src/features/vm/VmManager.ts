@@ -131,7 +131,11 @@ export class VmManager extends BaseFeature {
     // next broker connection restarts the feature.
     const commandTopicPattern = this.prefixTopic(`${this.featureName}/+/command`); // '+' is wildcard for VM name
     await this.mqttClient.subscribe(commandTopicPattern);
-    this.listenToMessages(this.handleMqttMessage.bind(this));
+    this.listenToCommands(this.handleCommand.bind(this));
+    // Discovery configs are retained state, replayed on purpose: not a command listener.
+    this.listenToMessages(async (topic, payload) => {
+      if (topic.startsWith('homeassistant/') && topic.endsWith('/config')) await this.withdrawStaleVm(topic, payload.toString());
+    });
     // The broker sends back every retained discovery config of this device:
     // withdrawStaleVm() removes those of VMs libvirt no longer has.
     await this.mqttClient.subscribe(this.discoveryPattern, { qos: 1 });
@@ -153,12 +157,8 @@ export class VmManager extends BaseFeature {
     }
   }
 
-  private async handleMqttMessage(topic: string, payload: Buffer): Promise<void> {
+  private async handleCommand(topic: string, payload: Buffer): Promise<void> {
     const message = payload.toString();
-    if (topic.startsWith('homeassistant/') && topic.endsWith('/config')) {
-      await this.withdrawStaleVm(topic, message);
-      return;
-    }
     // Topic structure: .../vm_manager/<vm_object_id>/command
     const topicParts = topic.split('/');
     if (topicParts.length < 3) return; // Not a valid command topic for this feature

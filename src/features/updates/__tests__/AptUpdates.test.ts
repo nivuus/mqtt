@@ -343,4 +343,18 @@ describe('AptUpdates installs', () => {
 
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(aptCommandTopic()), 'unexpected failure');
   });
+
+  it('ignores a retained INSTALL, which the broker would replay on every reconnection', async () => {
+    await mockMqttClient.connect();
+    await feature.start();
+    const install = jest.spyOn(feature as any, 'installUpdates').mockResolvedValue(undefined);
+
+    mockMqttClient.simulateMessage(aptCommandTopic(), 'INSTALL', { retain: true });
+    await flush();
+    expect(install).not.toHaveBeenCalled();
+
+    mockMqttClient.simulateMessage(aptCommandTopic(), 'INSTALL');
+    await flush();
+    expect(install).toHaveBeenCalledTimes(1);
+  });
 });

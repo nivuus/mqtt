@@ -40,6 +40,18 @@ export function ruleText(rule) {
   return `${rule.port}/${rule.protocol} → ${rule.toaddr}:${rule.toport}`;
 }
 
+/**
+ * The agent's refusal or failure, worded. `invalid` names the refused field by its code
+ * and `refused` the reason the zone is not proven local, with the interface in the way;
+ * firewalld's own message is shown as it is.
+ */
+export function failureText(t, result, rule) {
+  let detail = result.detail ?? '';
+  if (result.failed === 'invalid') detail = t(`zone.field.${result.detail}`);
+  if (result.failed === 'refused') detail = t(`zone.reason.${result.detail}`, { iface: result.interface ?? '' });
+  return t(`zone.failed.${result.failed}`, { rule, detail });
+}
+
 function defineCard() {
   class ZoneCard extends HTMLElement {
     setConfig(config) {
@@ -211,9 +223,7 @@ function defineCard() {
         if (this._sent.op === 'add') this._draft = { protocol: this._draft.protocol };
         this._renderAdd();
       } else {
-        // `invalid` names the refused field by its code; firewalld's own message is shown as it is.
-        const detail = result.failed === 'invalid' ? t(`zone.field.${result.detail}`) : result.detail ?? '';
-        this._show('error', t(`zone.failed.${result.failed}`, { rule: text, detail }));
+        this._show('error', failureText(t, result, text));
       }
       this._sent = null;
       this._refreshAdd();

@@ -3,6 +3,11 @@
 // Home Assistant control of the hostapd networks: one entity set per SSID, an
 // "add network" form, and a reload button. File edits live in hostapdConfigText,
 // file I/O and hostapd control in hostapdService.
+//
+// Passphrases are write-only: a typed one is staged in memory until Apply or
+// Add, and none is ever published. A retained state is readable by every broker
+// account allowed on this tree and by every Home Assistant account, and stays in
+// the recorder's history.
 
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
@@ -53,7 +58,7 @@ export class HostapdManager extends BaseFeature {
     await this.mqttClient.subscribe(this.prefixTopic(`${this.featureName}/+/set`));
     await this.mqttClient.subscribe(this.prefixTopic(`${this.featureName}/+/+/set`));
     await this.mqttClient.subscribe(this.prefixTopic(`${this.featureName}/+/command/+`));
-    this.listenToMessages(this.handleMqttMessage.bind(this));
+    this.listenToCommands(this.handleMqttMessage.bind(this));
   }
 
   private async report(message: string): Promise<void> {
@@ -72,6 +77,7 @@ export class HostapdManager extends BaseFeature {
     };
     if (parts.length === 2 && parts[1] === 'set' && formFields[parts[0]]) {
       this.form[formFields[parts[0]]] = message;
+      if (formFields[parts[0]] === 'password') return; // staged, never echoed
       if (parts[0].endsWith('_input')) await this.publishTextState(`${this.featureName}/${parts[0]}/state`, message);
       else await this.publishState(`${this.featureName}/${parts[0]}/state`, message, true);
       return;
@@ -92,6 +98,7 @@ export class HostapdManager extends BaseFeature {
       if (parts[1] === 'password') pending.password = message;
       if (parts[1] === 'security' && isSecurityType(message)) pending.securityType = message;
       this.pendingChanges.set(ssid, pending);
+      if (parts[1] === 'password') return; // staged, never echoed
       const topicPath = `${this.featureName}/network_${id}/${parts[1]}/state`;
       if (parts[1] === 'security') await this.publishState(topicPath, message, true);
       else await this.publishTextState(topicPath, message);
@@ -152,7 +159,8 @@ export class HostapdManager extends BaseFeature {
     const pending = this.pendingChanges.get(ssid);
     if (!pending || Object.keys(pending).length === 0) return this.report(`No changes to apply for ${ssid}`);
     const newSsid = pending.ssid ?? network.ssid;
-    const password = pending.password ?? network.password;
+    // The form never shows the stored passphrase, so an empty field means "keep it".
+    const password = pending.password || network.password;
     const securityType = pending.securityType ?? network.securityType;
     const invalid = validateNetworkConfig(newSsid, password, securityType);
     if (invalid) return this.report(`Validation error: ${invalid}`);
@@ -254,7 +262,8 @@ export class HostapdManager extends BaseFeature {
       }
       const state = (path: string, value: string) => this.publishState(`${this.featureName}/network_${id}/${path}/state`, value, true);
       await this.publishTextState(`${this.featureName}/network_${id}/name/state`, network.ssid);
-      await this.publishTextState(`${this.featureName}/network_${id}/password/state`, network.password);
+      // Always the empty value: it also overwrites a passphrase retained by an older agent.
+      await this.publishTextState(`${this.featureName}/network_${id}/password/state`, '');
       await state('security', network.securityType);
       await state('status', `Active (${bandsLabel(network.configFiles)})`);
     }
