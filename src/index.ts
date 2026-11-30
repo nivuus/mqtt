@@ -11,10 +11,12 @@ const args = minimist(process.argv.slice(2));
 const command = args._[0] as string;
 // Determine config path: flag or default to workspace config/agent.yaml
 const configPath = args.config || path.resolve(process.cwd(), 'config', 'agent.yaml');
+// The host's own settings, laid over the packaged file; defaults to LOCAL_CONFIG_PATH.
+const localConfigPath: string | undefined = args['local-config'];
 
 // Initialize configuration and logger
 try {
-  initializeConfigManager(configPath);
+  initializeConfigManager(configPath, localConfigPath);
   initializeLogger();
   const config = getConfigManager().config;
   logger.debug('Configuration loaded:', describeConfig(config));
