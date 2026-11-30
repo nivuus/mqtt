@@ -31,11 +31,7 @@ jest.mock('../../../config', () => {
   };
 });
 
-interface CommandResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-}
+type CommandResult = execModule.CommandResult;
 
 function ok(stdout: string = ''): CommandResult {
   return { stdout, stderr: '', exitCode: 0 };

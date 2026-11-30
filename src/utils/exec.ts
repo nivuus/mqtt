@@ -2,11 +2,13 @@
 import { exec, execFile, ChildProcess } from 'child_process';
 import logger from './logger';
 import { isCommandAllowed } from './commandWhitelist';
+import { exitedOnItsOwn } from './commandOutcome';
 
 export interface CommandResult {
   stdout: string;
   stderr: string;
-  exitCode: number | null;
+  /** The program's exit code; 1 when it did not exit on its own (see the fields below). */
+  exitCode: number;
   /** execute_argv*: the errno code (e.g. 'ENOENT') when the program could not be spawned at all. */
   spawnError?: string;
   /**
@@ -14,6 +16,11 @@ export interface CommandResult {
    * reports exitCode 1, so a caller to whom 1 is an answer must look here first.
    */
   signal?: string;
+  /**
+   * The program wrote more than MAX_BUFFER_BYTES on stdout or stderr: Node killed it there, and
+   * stdout/stderr hold only what came before. Such a run reports exitCode 1.
+   */
+  outputLimitExceeded?: boolean;
 }
 
 interface ExecArgvOptions {
@@ -35,6 +42,14 @@ interface ExecArgvOptions {
    */
   redactArgs?: number[];
 }
+
+// Past this many bytes on stdout or stderr, Node kills the child (maxBuffer).
+const MAX_BUFFER_BYTES = 1024 * 1024;
+// error.code when maxBuffer was exceeded; every other string code is the errno of a failed spawn.
+const MAX_BUFFER_CODE = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+
+/** What exec and execFile both pass their callback on failure. */
+type ChildError = Error & { code?: number | string | null; killed?: boolean; signal?: string | null };
 
 // How long a child that timed out gets to exit on the SIGTERM sent at its
 // timeout before it is sent SIGKILL.
@@ -80,17 +95,14 @@ export function execute_command(command: string, _requiresApproval: boolean, tim
   return new Promise((resolve) => {
     const childProcess = exec(command, {
       timeout: timeoutMs,
-      maxBuffer: 1024 * 1024, // 1MB buffer
+      maxBuffer: MAX_BUFFER_BYTES,
       killSignal: 'SIGTERM',
       env: childEnvironment()
     }, (error, stdout, stderr) => {
       if (error) {
-        if (error.killed) {
-          logger.warn(`Command "${command}" timed out after ${timeoutMs / 1000}s and was killed`);
-        } else {
-          logger.warn(`Error executing command "${command}": ${error.message}. Exit code: ${error.code}. Stderr: ${stderr}`);
-        }
-        resolve({ stdout, stderr, exitCode: error.code === undefined ? 1 : error.code });
+        const result = failedRun(error, stdout, stderr);
+        logger.warn(`Command "${command}" ${describeFailure(result, error, timeoutMs, error.message)}. Stderr: ${stderr}`);
+        resolve(result);
         return;
       }
       logger.debug(`Command "${command}" executed successfully. Stdout: ${stdout}`);
@@ -145,31 +157,19 @@ function runFile(file: string, args: string[], input: string | undefined, opts: 
   return new Promise((resolve) => {
     const childProcess = execFile(file, args, {
       timeout: timeoutMs,
-      maxBuffer: 1024 * 1024, // 1MB buffer
+      maxBuffer: MAX_BUFFER_BYTES,
       killSignal: 'SIGTERM',
       env: childEnvironment()
     }, (error, stdout, stderr) => {
       if (error) {
-        const anyError = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string; signal?: string };
-        if (anyError.killed) {
-          logger.warn(`Command "${label}" timed out after ${timeoutMs / 1000}s and was killed`);
-        } else if (typeof anyError.code === 'number' && opts.answerExitCodes?.includes(anyError.code)) {
-          logger.debug(`Command "${label}" answered with exit code ${anyError.code}`);
+        const result = failedRun(error, stdout, stderr);
+        if (exitedOnItsOwn(result) && opts.answerExitCodes?.includes(result.exitCode)) {
+          logger.debug(`Command "${label}" answered with exit code ${result.exitCode}`);
         } else {
-          const message = input === undefined ? `${scrub(error.message)}. ` : '';
-          logger.warn(`Error executing command "${label}": ${message}Exit code: ${anyError.code}. Stderr: ${shown(stderr)}`);
+          const message = input === undefined ? scrub(error.message) : undefined;
+          logger.warn(`Command "${label}" ${describeFailure(result, error, timeoutMs, message)}. Stderr: ${shown(stderr)}`);
         }
-        // execFile reports the exit code in error.code (number). A string code
-        // (e.g. 'ENOENT') means the program could not be spawned → treat as 1.
-        if (typeof anyError.code === 'string') {
-          resolve({ stdout, stderr, exitCode: 1, spawnError: anyError.code });
-          return;
-        }
-        if (anyError.signal) {
-          resolve({ stdout, stderr, exitCode: 1, signal: anyError.signal });
-          return;
-        }
-        resolve({ stdout, stderr, exitCode: typeof anyError.code === 'number' ? anyError.code : 1 });
+        resolve(result);
         return;
       }
       logger.debug(`Command "${label}" executed successfully. Stdout: ${shown(stdout)}`);
@@ -184,6 +184,35 @@ function runFile(file: string, args: string[], input: string | undefined, opts: 
 
     armForceKill(childProcess, timeoutMs);
   });
+}
+
+/**
+ * The CommandResult of a run exec/execFile reported as failed. Node puts four different
+ * things in error.code: the exit code (number), null when a signal ended the child (the
+ * timeout's SIGTERM included), MAX_BUFFER_CODE when the output overflowed, or the errno of a
+ * spawn that never happened. Each is told apart here so exitCode is always a number and the
+ * reason a run did not exit on its own is never mistaken for another.
+ */
+function failedRun(error: ChildError, stdout: string, stderr: string): CommandResult {
+  const { code, signal } = error;
+  if (typeof code === 'number') return { stdout, stderr, exitCode: code };
+  if (code === MAX_BUFFER_CODE) return { stdout, stderr, exitCode: 1, outputLimitExceeded: true };
+  if (typeof code === 'string') return { stdout, stderr, exitCode: 1, spawnError: code };
+  if (signal) return { stdout, stderr, exitCode: 1, signal };
+  return { stdout, stderr, exitCode: 1 };
+}
+
+/**
+ * The log wording of a failed run. error.killed is set only when Node itself signalled the
+ * child, which (overflow apart, reported first) is the timeout. `message` is Node's error
+ * message, when it may be logged.
+ */
+function describeFailure(result: CommandResult, error: ChildError, timeoutMs: number, message?: string): string {
+  if (result.outputLimitExceeded) return `exceeded the ${MAX_BUFFER_BYTES}-byte output limit and was killed`;
+  if (result.spawnError) return `could not be spawned (${result.spawnError})`;
+  if (error.killed) return `timed out after ${timeoutMs / 1000}s and was killed`;
+  const detail = message === undefined ? '' : `${message.trim()}. `;
+  return result.signal ? `failed: ${detail}Killed by ${result.signal}` : `failed: ${detail}Exit code: ${result.exitCode}`;
 }
 
 /**

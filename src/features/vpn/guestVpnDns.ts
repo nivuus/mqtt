@@ -101,6 +101,6 @@ function firstIPv4(dns: string[]): string | undefined {
   return dns.find(entry => isIPv4(entry));
 }
 
-function why(result: { stderr: string; exitCode: number | null }): string {
+function why(result: { stderr: string; exitCode: number }): string {
   return result.stderr.trim() || `exit code ${result.exitCode}`;
 }

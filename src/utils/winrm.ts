@@ -38,7 +38,7 @@ const WINVM_TIMEOUT_MS = 60000;
  * command's stderr behind "[stderr]" and nothing else, so any other stderr on a
  * non-zero exit is the client's own ("error: ...", "winvm: ...", a traceback).
  */
-function clientFailure(exitCode: number | null, stderr: string): string | null {
+function clientFailure(exitCode: number, stderr: string): string | null {
   const text = stderr.trim();
   if (exitCode === 0 || text === '' || text.startsWith('[stderr]')) return null;
   return text.split('\n')[0];
@@ -70,6 +70,10 @@ export class WinRMClient {
     if (result.signal) {
       throw new Error(`[WinRM] ${this.winvmPath} killed by ${result.signal} `
         + `(timeout ${this.timeoutMs / 1000}s): the guest did not answer`);
+    }
+    // Killed for its output, it reports exit 1 too, and its stdout is only a truncated part.
+    if (result.outputLimitExceeded) {
+      throw new Error(`[WinRM] ${this.winvmPath} exceeded the output limit and was killed`);
     }
         const failure = clientFailure(result.exitCode, result.stderr);
     if (failure !== null) {

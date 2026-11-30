@@ -39,11 +39,7 @@ jest.mock('../../../config', () => {
   };
 });
 
-interface CommandResult {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-}
+type CommandResult = execModule.CommandResult;
 
 interface Deferred<T> {
   promise: Promise<T>;
