@@ -63,6 +63,16 @@ describe('the host override', () => {
     expect(load().features.ups_monitor.enabled).toBe(true);
   });
 
+  it('an empty file counts as no override', () => {
+    fs.writeFileSync(local, '');
+    expect(load().features.ups_monitor.enabled).toBe(true);
+  });
+
+  it('stops the agent when it holds more than one document', () => {
+    fs.writeFileSync(local, 'features: {}\n---\nfeatures: {}\n');
+    expect(load).toThrow(/local\.yaml: holds 2 YAML documents/);
+  });
+
   it('keeps any script in its values intact', () => {
     fs.writeFileSync(local, 'device_info:\n  name: "Сервер 家 خادم"\n');
     expect(load().device_info.name).toBe('Сервер 家 خادم');
