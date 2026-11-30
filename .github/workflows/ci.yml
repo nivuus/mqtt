@@ -23,3 +23,30 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+
+  # The release builds the .deb only after a merge, through the shared release
+  # workflow's build-command. Build it here on every pull request with the same
+  # command and runner image, so a packaging break shows up before it can stop a
+  # release; the package is kept as a workflow artifact for inspection.
+  deb:
+    name: Debian package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/deb-version.sh derives the version from the v* tags here.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Build the package as the release does
+        run: sudo scripts/install-fpm.sh && npm ci && npm run package:deb
+      - name: Show the package metadata and contents
+        run: |
+          dpkg-deb --info mqtt-system-agent_*_amd64.deb
+          dpkg-deb --contents mqtt-system-agent_*_amd64.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mqtt-system-agent-deb
+          path: mqtt-system-agent_*_amd64.deb
+          if-no-files-found: error

@@ -11,11 +11,14 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    # The agent is meant to ship as a Debian package (the hook that will
-    # install it, plan C, consumes that asset rather than rebuilding it on
-    # the target), but `npm run package:deb` invokes fpm, a Ruby gem no step
-    # here installs and that ubuntu-latest does not carry - shipping a job
-    # that cannot pass is the exact failure this plan exists to remove.
-    # build-command/artifact-glob are dropped until the plan that adds the
-    # fpm toolchain lands; until then this release ships the source archive
-    # only.
+    with:
+      # pkg bundles the node22 runtime (package.json, package:executable); build
+      # with the same major rather than whatever the runner image ships.
+      node-version: "22"
+      # The shared workflow exports VERSION (the next tag, without the v) to this
+      # command; scripts/deb-version.sh reads it, so the .deb carries the release
+      # version. fpm is not on the runner image: install the pinned one first.
+      build-command: sudo scripts/install-fpm.sh && npm ci && npm run package:deb
+      # package-deb.sh deletes every older .deb first, so this matches exactly
+      # the package just built.
+      artifact-glob: mqtt-system-agent_*_amd64.deb
