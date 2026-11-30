@@ -3,9 +3,10 @@
 A TypeScript agent that publishes the health of a Linux host to Home Assistant over MQTT
 (Home Assistant MQTT Discovery) and drives a few host controls (virtual machine, firewalld
 zones, Wi-Fi access points, PPPoE credentials, service restarts, guest VPN). Changes to the host
-are admin-only Home Assistant actions sent over a local WebSocket channel (`admin.*`, see
+made from Home Assistant through admin-only actions on a local WebSocket channel (`admin.*`,
 `src/features/admin/`): on MQTT, Home Assistant is one client and cannot tell an administrator
-from any other user, so the entities show state and the actions change it. It is
+from any other user, so the broker denies it the matching command topics, which the agent still
+serves for other clients ([docs/claude/command-security.md](docs/claude/command-security.md)). It is
 packaged as a Debian package and runs as a systemd service (`mqtt-system-agent.service`, as
 root, because it drives `firewall-cmd`, `hostapd`, `virsh`, `nmcli` and similar tools).
 
@@ -38,8 +39,8 @@ know is logged as a warning and skipped. Recommended update intervals are discus
 
 - Node.js 22 (the packaged binary is built with `pkg` for `node22-linux-x64`) for development.
 - An MQTT broker reachable from the host and the Home Assistant MQTT integration pointed at it.
-- For the `.deb`: `network-manager-openvpn`, `python3` and `iproute2` (declared as package
-  dependencies in `package.json`).
+- For the `.deb`: `network-manager-openvpn`, `python3`, `iproute2` and `ieee-data` (declared
+  as package dependencies in `scripts/package-deb.sh`).
 
 ## Build and install
 
@@ -89,8 +90,8 @@ The agent reads two YAML layers (`src/configLayers.ts`):
 
 ### Secrets
 
-Secrets are never in a YAML layer. They are environment variables, which win over both
-layers, kept in `/etc/mqtt-system-agent.env` (mode 600, never shipped). The packaged unit reads
+Keep secrets out of both YAML layers (`config.ts` still reads `mqtt.username`/`password` there,
+but the environment wins and the packaged file is public). They are environment variables, kept in `/etc/mqtt-system-agent.env` (mode 600, never shipped). The packaged unit reads
 that file with `EnvironmentFile=-` (optional: a missing file does not stop the unit).
 
 | Variable | Use |

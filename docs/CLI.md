@@ -12,7 +12,10 @@ Every invocation first loads the configuration (`--config <path>`, otherwise
 `config/agent.yaml` relative to the **current directory**; the installed package keeps its file at
 `/opt/mqtt-system-agent/config/agent.yaml`, so pass `--config` when you are not in
 `/opt/mqtt-system-agent`). The broker host, port, TLS settings and `base_topic` come from that
-file; `MQTT_USERNAME` and `MQTT_PASSWORD` in the environment override the credentials.
+file, with the host settings `/etc/mqtt-system-agent/agent.yaml` laid over it. The broker
+account comes from `MQTT_USERNAME` and `MQTT_PASSWORD` in the caller's environment (the packaged
+configuration names none): from a shell, load them first, e.g. `sudo sh -c 'set -a;
+. /etc/mqtt-system-agent.env; exec mqtt-system-agent ...'`.
 A configuration error prints `Configuration error: ...` and exits with status 1.
 
 ## `event`
