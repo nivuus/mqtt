@@ -44,10 +44,10 @@ export function attentionChecks(m, t) {
   add(tile(m.cpu.machineChecks, { name: t('attention.machineChecks') }), when.above(m.cpu.machineChecks, 0));
   add(tile(m.cpu.thermalEvents, { name: t('attention.thermalEvents') }), when.above(m.cpu.thermalEvents, 0));
   // The guest VPN is wanted but not up: guests are on the plain uplink.
-  if (m.guestVpn.switch) {
+  if (m.guestVpn.enabled) {
     add(
       tile(m.guestVpn.state, { name: t('attention.vpnDown') }),
-      when.and([when.state(m.guestVpn.switch, 'on'), when.stateNot(m.guestVpn.state, 'connected')]),
+      when.and([when.state(m.guestVpn.enabled, 'on'), when.stateNot(m.guestVpn.state, 'connected')]),
     );
   }
   if (m.updates.pending) {

@@ -1,17 +1,18 @@
 // "Network": throughput, every interface in one table, guest VPN, PPPoE
 // fallback, then the clients of each bridge.
 
-import { list, row, buttonRow, table, history, markdown, section, view, formCard } from '../cards.js';
+import { list, row, table, history, markdown, section, view, formCard } from '../cards.js';
 import { devicesTable } from './templates.js';
+import { guestVpnRows } from './host-actions.js';
 
-export function network(m, t) {
+export function network(m, t, offers) {
   const uplink = m.wan[0];
   return view('network', t('view.network'), [
     section([
       uplink && history([uplink.traffic.down, uplink.traffic.up], { title: t('name.throughput6h'), hours_to_show: 6 }),
       interfaces(m, t),
     ], { column_span: 2 }),
-    section([guestVpn(m, t)]),
+    section([guestVpn(m, t, offers)]),
     section(pppoe(m, t)),
     ...m.bridges.map((b) => section([
       markdown(devicesTable(b.devices, t), {
@@ -53,10 +54,10 @@ function interfaces(m, t) {
   ], rows);
 }
 
-function guestVpn(m, t) {
+function guestVpn(m, t, offers) {
   const v = m.guestVpn;
   return list(t('section.guestVpn'), 'mdi:shield-lock-outline', [
-    row(v.switch, t('name.guestVpn')),
+    ...guestVpnRows(v, t, offers),
     row(v.state, t('name.guestVpnState')),
     row(v.exitIp, t('name.exitIp')),
     row(v.onOrange, t('name.guestsOnUplink')),

@@ -2,6 +2,8 @@
 // custom table (table-card.js), core grid (cpu-cores-card.js) and edit cards
 // (edit/form-card.js, edit/zone-card.js).
 
+import { DOMAIN as ADMIN_DOMAIN } from './edit/admin-service.js';
+
 /** A tile, or null when the entity does not exist on this host. */
 export function tile(entity, opts = {}) {
   if (!entity) return null;
@@ -63,16 +65,23 @@ export function table(title, icon, columns, rows, opts = {}) {
   return { type: 'custom:nivuus-table-card', title, icon, columns, rows: list, ...opts };
 }
 
-/** A row action that presses a button entity, confirmed when `confirm` is set. */
-export function pressAction(entity, label, icon, confirm) {
-  if (!entity) return null;
-  return {
-    label, icon,
-    tap_action: {
-      action: 'perform-action', perform_action: 'button.press', target: { entity_id: entity },
-      ...(confirm && { confirmation: { text: confirm } }),
-    },
-  };
+/**
+ * The tap action calling `nivuus_wizard.<service>` with `data`, confirmed when `confirm`
+ * is set. Those actions are admin-only (edit/admin-service.js): Home Assistant refuses
+ * them to anyone else, and shows its own error.
+ */
+export const adminTap = (service, data, confirm) => ({
+  action: 'perform-action', perform_action: `${ADMIN_DOMAIN}.${service}`, data,
+  ...(confirm && { confirmation: { text: confirm } }),
+});
+
+/** A table row action calling an admin-only action; null when `shown` is false. */
+export const adminAction = (shown, label, icon, tap) => (shown ? { label, icon, tap_action: tap } : null);
+
+/** An entities-card row calling an admin-only action; null when `shown` is false. */
+export function adminRow(shown, name, icon, actionName, tap, extra = {}) {
+  if (!shown) return null;
+  return { type: 'button', name, icon, action_name: actionName, tap_action: tap, ...extra };
 }
 
 /** Settings-style list: an entities card with a header icon. */

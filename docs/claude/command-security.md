@@ -75,8 +75,9 @@ the stored one". `mode: 'password'` only masks the input on screen.
 
 Decided on 2026-11-16. Home Assistant reaches the broker as ONE client, so on the command
 topics neither the broker nor the agent can tell an administrator from any other Home
-Assistant user. The three changes below are therefore made, from Home Assistant, through
-another door:
+Assistant user. The three changes below, and since 2026-11-30 the host actions (service
+restarts, VM power, hostapd reload, guest VPN, UPS battery test), are therefore made, from Home
+Assistant, through another door:
 
 | Change | Admin WebSocket action | MQTT command it shares its code with |
 |---|---|---|
@@ -86,11 +87,18 @@ another door:
 | rename / re-key a Wi-Fi network | `admin.wifi_update` | `hostapd_manager/network_<n>/*/set` + `command/apply` |
 | delete a Wi-Fi network | `admin.wifi_delete` | `hostapd_manager/network_<n>/command/delete` |
 | save the PPPoE credentials | `admin.pppoe_credentials` | `pppoe_credentials/*_input/set` + `command/save_credentials` |
+| restart a watched unit | `admin.restart_service` | `systemd_services/<unit>/restart` |
+| start / shut down / restart a VM | `admin.vm_command` | `vm_manager/<vm>/command` |
+| reload hostapd | `admin.wifi_reload` | `hostapd_manager/command/reload_hostapd` |
+| switch the guest VPN | `admin.guest_vpn` | `guest_vpn/switch/set` |
+| start the UPS battery test | `admin.ups_battery_test` | `ups_monitor/command/battery_test` |
 
 - **One implementation.** Each action (`src/features/admin/adminWebSocketHandlers.ts`) calls the
   public method of the running feature that the MQTT handler calls: `FirewallManager.changeRule`
   / `changeInterfaceZone` (decided in `firewallChanges.ts`), `HostapdManager.createNetwork` /
-  `updateNetwork` / `deleteNetwork`, `PppoeCredentials.changeCredentials`. Never add a check to
+  `updateNetwork` / `deleteNetwork`, `PppoeCredentials.changeCredentials`, and for the host
+  actions (`adminHostHandlers.ts`) `SystemdServices.restart`, `VmManager.runCommand`,
+  `HostapdManager.reload`, `GuestVpn.switchTo`, `UpsMonitor.startBatteryTest`. Never add a check to
   one channel only: put it in that method. `src/features/admin/__tests__/` sends the same
   request through both channels and compares the outcomes.
 - **Structured answers.** An action answers `{ ok: true, ... }` or
@@ -111,22 +119,24 @@ another door:
   `firewall.add_forward` and `network.set_interface_zone` go through `firewallChanges.ts`.
   `pppoe.set_credentials` (wizard) still has its own keyfile writer.
 
-### Not covered: the other entities that act on the host
+### Left on MQTT on purpose
 
-These still reach the agent through MQTT discovery entities, so any Home Assistant user can use
-them. Closing one the same way means an `admin` action here, an admin-only action in
-`nivuus_wizard`, a card that calls it, and one more denied topic on the broker.
-
-| Entity | Topic under `system_agent/<id>/` | Effect on the host |
+| Entity | Topic under `system_agent/<id>/` | Why it stays |
 |---|---|---|
-| button per systemd unit | `systemd_services/<unit>/restart` | restarts the unit (firewalld, NetworkManager, docker, hostapd…) |
-| 3 buttons per VM | `vm_manager/<vm>/command` (`START`, `STOP`, `RESTART`) | starts, shuts down or restarts a virtual machine |
-| `update` entity | `apt_updates/apt/command` (`INSTALL`) | upgrades the host's packages |
-| `update` entity per container | `docker_updates/<service>/command` (`INSTALL`) | pulls and recreates a container |
-| button | `ups_monitor/command/battery_test` | starts a UPS battery test |
-| switch | the guest VPN's `…/set` | sends the guest network through the VPN, or straight out |
-| button | `hostapd_manager/command/reload_hostapd` | every Wi-Fi client re-associates |
+| `update` entity | `apt_updates/apt/command` (`INSTALL`) | Home Assistant registers `update.install` (and `update.skip`) **admin-only**, and `mqtt.publish` too (HA 2026.11, `components/update/services.py`, `components/mqtt/services.py`): no non-administrator can make Home Assistant publish this command. Denying the topic would break the native update card for administrators. Pinned by `home-manager/tests/ha/test_admin_contract.py`. |
+| `update` entity per container | `docker_updates/<service>/command` (`INSTALL`) | same |
 | button | `pppoe_credentials/command/test_connection` | reads whether the link is active; changes nothing |
+
+The MQTT buttons and the guest VPN switch of the host actions are **no longer declared**
+(owner's decision, 2026-11-30): once the broker denies their topics to Home Assistant they would
+do nothing, without an error. `src/homeassistant/discovery/retiredEntities.ts` empties their
+retained configs at every connection, whichever feature declared them (the UPS feature is off in
+production, its button still retained). The guest VPN choice is read from the read-only
+`binary_sensor` `guest_vpn_enabled` (same state topic as the former switch). The MQTT commands
+themselves stay, for the agent's and the operator's accounts.
+
+No household delegation (owner's decision, 2026-11-30): VM start and the guest VPN stay
+admin-only, with no helper or automation that would let other accounts trigger them.
 
 Once the broker denials are in place, the `text`, `select` and `button` entities of the three
 forms still exist in Home Assistant and do nothing when used from it (the broker drops the
