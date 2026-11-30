@@ -8,6 +8,7 @@
   "scripts": {
     "test": "jest && npm run test:dashboard",
     "build": "tsc",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
     "start": "node dist/index.js",
     "package:executable": "rm -rf dist && npm run build && pkg . --targets node22-linux-x64 --output dist/mqtt-system-agent",
     "package:deb": "scripts/package-deb.sh",

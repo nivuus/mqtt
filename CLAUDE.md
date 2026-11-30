@@ -91,6 +91,8 @@ npm run build
 # Start the agent (requires build first)
 npm start
 
+npm run typecheck   # sources AND tests (build skips tests); CI runs it via ci-node.yml
+
 # Run tests
 npm test
 
