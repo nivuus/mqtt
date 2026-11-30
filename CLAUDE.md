@@ -35,11 +35,13 @@ The MQTT agent uses a **feature-based architecture** with class inheritance:
 ### Key Components
 
 1. **Configuration System** (`src/config.ts`):
-   - Singleton ConfigManager loads `config/agent.yaml`
+   - Singleton ConfigManager loads `config/agent.yaml` (packaged defaults, replaced by every upgrade),
+     then lays **`/etc/mqtt-system-agent/agent.yaml`** (host settings, never shipped) over it
+     (`src/configLayers.ts`; [docs/claude/packaging.md](docs/claude/packaging.md)). Never edit the `/opt` copy.
    - **No fallback**: a missing, empty, malformed or incomplete file (`mqtt.host`, `mqtt.base_topic`,
      `device_info.identifiers`, `features`) throws `ConfigError`, so the agent exits non-zero and systemd
      shows it. A built-in minimal fallback used to run a do-nothing agent the unit reported healthy.
-   - `device_info.sw_version` always comes from `package.json`, never from the YAML
+   - `device_info.sw_version` always comes from `package.json` (`0.0.0` checked in, stamped by the build)
 
 2. **MQTT Client** (`src/mqtt/MqttClient.ts`):
    - Wrapper around `mqtt` npm package
@@ -111,11 +113,11 @@ npm run package:deb
 
 ```bash
 
-# 1. Build the Debian package
+# 1. Build the Debian package (version from the tags: git fetch --tags first)
 npm run package:deb
 
-# 2. Install the package
-sudo dpkg -i mqtt-system-agent_1.0.0_amd64.deb
+# 2. Install the package (the build leaves exactly one .deb at the root)
+sudo dpkg -i mqtt-system-agent_*_amd64.deb
 
 # 3. Restart the service to apply changes
 sudo systemctl restart mqtt-system-agent.service
@@ -196,6 +198,7 @@ Topic notes in `docs/claude/`:
 - `guest-vpn-host-notes.md` — guest VPN bench findings: firewalld reload failure (12:09 incident), NM/OpenVPN behaviour
 - `guest-vpn-bench.md` — how to rebuild the isolated bench VM (`scripts/bench/`, not packaged)
 - `guest-vpn-live.md` — live rollout on the router (2026-11-09): steps, outage and recovery timings
+- `packaging.md` — .deb version from the tags, packaged defaults vs `/etc` host settings, why no conffile
 
 ## Critical Implementation Notes
 
@@ -411,7 +414,7 @@ without opening the other one.
   `journalctl`, `/sys`, `/proc` and writes to `/sys` all work normally.
 
 **MQTT broker credentials are NOT in this repository.** `config/agent.yaml` ships
-`CHANGE_ME_MQTT_PASSWORD`, and a `.deb` install overwrites the deployed copy. The real
+`CHANGE_ME_MQTT_PASSWORD`, and a `.deb` install replaces the packaged copy. The real
 credentials live in the systemd drop-in
 `/etc/systemd/system/mqtt-system-agent.service.d/mqtt-credentials.conf`
 (`Environment=MQTT_USERNAME/MQTT_PASSWORD`, mode 600). `config.ts` applies these as

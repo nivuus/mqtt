@@ -54,7 +54,8 @@ function initialize(configPath: string) {
   jest.isolateModules(() => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { initializeConfigManager } = require('../config');
-    manager = initializeConfigManager(configPath);
+    // Never the host's real override: the tests must not depend on the machine.
+    manager = initializeConfigManager(configPath, path.join(dir, 'no-local-override.yaml'));
   });
   return manager!.config;
 }

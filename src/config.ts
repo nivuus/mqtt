@@ -1,64 +1,47 @@
 // src/config.ts
 
-import * as fs from 'fs';
-import * as yaml from 'js-yaml';
 import * as path from 'path';
 import { AgentConfig } from './core/types';
+import {
+  ConfigError, LOCAL_CONFIG_PATH, Mapping, isMapping, mergeLayers, readLocalOverride, readYaml,
+} from './configLayers';
 // ConfigManager reports its own failures by throwing, never through the logger:
 // the logger reads its level from this configuration.
 import { version as agentVersion } from '../package.json';
 
+export { ConfigError, LOCAL_CONFIG_PATH } from './configLayers';
+
 const DEFAULT_CONFIG_PATH = path.join(__dirname, '../config/agent.yaml');
 
-/**
- * A configuration the agent cannot run with. There is no fallback: a missing,
- * empty, truncated or malformed file used to be replaced by a built-in minimal
- * configuration (localhost broker, no credentials, no feature), and the agent
- * then ran doing nothing while systemd reported it healthy. Throwing makes the
- * entry point exit non-zero, so the unit shows the failure.
+/*
+ * A configuration the agent cannot run with throws ConfigError. There is no
+ * fallback: a missing, empty, truncated or malformed file used to be replaced by
+ * a built-in minimal configuration (localhost broker, no credentials, no
+ * feature), and the agent then ran doing nothing while systemd reported it
+ * healthy. Throwing makes the entry point exit non-zero, so the unit shows it.
  */
-export class ConfigError extends Error {
-  constructor(configPath: string, reason: string) {
-    super(`Invalid configuration ${configPath}: ${reason}`);
-    this.name = 'ConfigError';
-  }
-}
-
-type Mapping = Record<string, unknown>;
-
-function isMapping(value: unknown): value is Mapping {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-function readYaml(configPath: string): unknown {
-  let contents: string;
-  try {
-    contents = fs.readFileSync(configPath, 'utf8');
-  } catch (error) {
-    throw new ConfigError(configPath, `cannot be read (${(error as Error).message})`);
-  }
-  try {
-    return yaml.load(contents);
-  } catch (error) {
-    throw new ConfigError(configPath, `is not valid YAML (${(error as Error).message})`);
-  }
-}
-
 /**
- * Reads and validates the configuration file, then applies the environment
- * overrides: MQTT_USERNAME / MQTT_PASSWORD win over the file, which a package
- * upgrade overwrites with placeholders.
+ * Reads the packaged configuration, lays the host's own settings over it (see
+ * configLayers.ts), validates the result, then applies the environment
+ * overrides: MQTT_USERNAME / MQTT_PASSWORD win over both files.
  */
-export function loadAgentConfig(configPath: string, env: NodeJS.ProcessEnv = process.env): AgentConfig {
+export function loadAgentConfig(
+  configPath: string,
+  env: NodeJS.ProcessEnv = process.env,
+  localPath: string = LOCAL_CONFIG_PATH,
+): AgentConfig {
   const loaded = readYaml(configPath);
-  const fail = (reason: string): never => { throw new ConfigError(configPath, reason); };
-
-  if (!isMapping(loaded)) fail('the file is empty or is not a YAML mapping');
-  const root = loaded as Mapping;
+  if (!isMapping(loaded)) throw new ConfigError(configPath, 'the file is empty or is not a YAML mapping');
+  const override = readLocalOverride(localPath);
+  const root = override ? mergeLayers(loaded, override) : loaded;
+  // Once merged, a missing key may be the fault of either file: name both.
+  const source = override ? `${configPath} + ${localPath}` : configPath;
+  const fail = (reason: string): never => { throw new ConfigError(source, reason); };
 
   const mqtt = root.mqtt;
   if (!isMapping(mqtt)) fail('the mqtt section is missing');
@@ -125,13 +108,13 @@ class ConfigManager {
   private static instance: ConfigManager;
   public readonly config: AgentConfig;
 
-  private constructor(configPath: string = DEFAULT_CONFIG_PATH) {
-    this.config = loadAgentConfig(configPath);
+  private constructor(configPath: string = DEFAULT_CONFIG_PATH, localPath: string = LOCAL_CONFIG_PATH) {
+    this.config = loadAgentConfig(configPath, process.env, localPath);
   }
 
-  public static getInstance(configPath?: string): ConfigManager {
+  public static getInstance(configPath?: string, localPath?: string): ConfigManager {
     if (!ConfigManager.instance) {
-      ConfigManager.instance = new ConfigManager(configPath);
+      ConfigManager.instance = new ConfigManager(configPath, localPath);
     }
     return ConfigManager.instance;
   }
@@ -146,13 +129,14 @@ let configManagerInstance: ConfigManager;
 /**
  * Initializes the ConfigManager singleton instance.
  * This should be called once at application startup.
- * @param configPath Optional path to the configuration file.
+ * @param configPath Optional path to the packaged configuration file.
+ * @param localPath Optional path to the host override (default LOCAL_CONFIG_PATH).
  * @returns The initialized ConfigManager instance.
  * @throws ConfigError when the file is missing, malformed or incomplete.
  */
-export function initializeConfigManager(configPath?: string): ConfigManager {
+export function initializeConfigManager(configPath?: string, localPath?: string): ConfigManager {
     if (!configManagerInstance) {
-      configManagerInstance = ConfigManager.getInstance(configPath);
+      configManagerInstance = ConfigManager.getInstance(configPath, localPath);
     } else if (configPath) {
       // Use console.warn directly here
       console.warn(`ConfigManager already initialized. Ignoring new config path: ${configPath}. Using previously initialized instance.`);
