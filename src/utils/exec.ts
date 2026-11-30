@@ -38,7 +38,8 @@ const FORCE_KILL_GRACE_MS = 5000;
 /**
  * The agent's own secrets, read from its environment file, which no child needs: the
  * broker password (config.ts), the NUT password (features/ups/nutCommands.ts), the wizard
- * token (websocket/serverConfig.ts) and the WinRM password (utils/winrm.ts). A child
+ * token (websocket/serverConfig.ts) and WINDOWS_ADMIN_PASSWORD, which utils/winrm.ts no longer
+ * reads but a host may still set until its operator removes it. A child
  * that inherited them could leak them (a crash dump, a debug log, a hook it runs).
  */
 export const AGENT_SECRET_ENV_VARS = ['MQTT_PASSWORD', 'NUT_PASSWORD', 'NIVUUS_WS_TOKEN', 'WINDOWS_ADMIN_PASSWORD'];
