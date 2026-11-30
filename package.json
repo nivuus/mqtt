@@ -13,7 +13,7 @@
     "package:deb": "scripts/package-deb.sh",
     "test:dashboard": "cd ha-dashboard && node --test"
   },
-  "author": "Your Name <your.email@example.com>",
+  "author": "Maxime Allanic <maxime@allanic.me>",
   "license": "PolyForm-Noncommercial-1.0.0",
   "devDependencies": {
     "@types/jest": "^30.0.0",

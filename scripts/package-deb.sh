@@ -39,7 +39,7 @@ npm run package:executable
 
 fpm --force -s dir -t deb \
   -n mqtt-system-agent -v "$version" --architecture amd64 \
-  --maintainer "Your Name <your.email@example.com>" \
+  --maintainer "Maxime Allanic <maxime@allanic.me>" \
   --description "MQTT System Agent for Home Assistant Integration" \
   --license "PolyForm-Noncommercial-1.0.0" \
   --url "https://github.com/nivuus/mqtt" \
