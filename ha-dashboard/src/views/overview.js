@@ -4,6 +4,7 @@
 import { list, row, table, markdown, section, view, when } from '../cards.js';
 import { attentionChecks, noneFailing } from './attention.js';
 import { serviceRows, SERVICE_COLUMNS, vmRows, VM_COLUMNS } from './rows.js';
+import { guestVpnState } from './host-actions.js';
 
 export function overview(m, t, offers) {
   const checks = attentionChecks(m, t);
@@ -55,7 +56,7 @@ function network(m, t) {
     row(uplink?.traffic.down, t('name.download')),
     row(uplink?.traffic.up, t('name.upload')),
     // A state, not a toggle: switching goes through the admin action (host-actions.js).
-    row(m.guestVpn.switch, t('name.guestVpn'), { type: 'simple-entity' }),
+    guestVpnState(m.guestVpn, t),
     row(m.guestVpn.state, t('name.guestVpnState')),
     ...m.bridges.map((b) => row(b.count, t('name.devicesOn', { bridge: t.bridge(b.name) }), { icon: 'mdi:devices' })),
   ]);

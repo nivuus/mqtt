@@ -53,17 +53,21 @@ export const upsTestRow = (u, t, offers) => adminRow(u.status && offers('test_up
   t('action.upsTest'), 'mdi:battery-sync', t('action.run'), adminTap('test_ups_battery', {}, t('confirm.upsTest')));
 
 /**
- * The guest VPN: its switch shown as a state, never as a toggle (a toggle would publish
- * the MQTT command), then the one action that changes it.
+ * The guest VPN switch as a read-only state: no toggle, and no tap either, since its
+ * more-info dialog holds a toggle that would publish the MQTT command.
  */
+export const guestVpnState = (v, t) => row(v.switch, t('name.guestVpn'), { type: 'simple-entity', tap_action: { action: 'none' } });
+
+/** The guest VPN: its state, then the one action that changes it. */
 export function guestVpnRows(v, t, offers) {
   const shown = v.switch && offers('set_guest_vpn');
-  const only = (state, r) => r && { type: 'conditional', conditions: [{ condition: 'state', entity: v.switch, state }], row: r };
+  const only = (condition, r) => r && { type: 'conditional', conditions: [{ condition: 'state', entity: v.switch, ...condition }], row: r };
   return [
-    row(v.switch, t('name.guestVpn'), { type: 'simple-entity' }),
-    only('off', adminRow(shown, t('action.vpnOn'), 'mdi:shield-lock', t('action.turnOn'),
+    guestVpnState(v, t),
+    // Not "off": before any choice is saved the switch is unknown, and it must be possible to turn it on.
+    only({ state_not: 'on' }, adminRow(shown, t('action.vpnOn'), 'mdi:shield-lock', t('action.turnOn'),
       adminTap('set_guest_vpn', { enabled: true }))),
-    only('on', adminRow(shown, t('action.vpnOff'), 'mdi:shield-off-outline', t('action.turnOff'),
+    only({ state: 'on' }, adminRow(shown, t('action.vpnOff'), 'mdi:shield-off-outline', t('action.turnOff'),
       adminTap('set_guest_vpn', { enabled: false }, t('confirm.vpnOff')))),
   ];
 }

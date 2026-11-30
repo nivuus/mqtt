@@ -43,7 +43,19 @@ test('the guest VPN switch is shown, never offered as a toggle', () => {
   // Rows only: a visibility condition names the switch too.
   const rows = allNodes(ctx()).filter((n) => typeof n?.entity === 'string' && n.entity.startsWith('switch.') && !n.condition);
   assert.ok(rows.length > 0);
-  for (const r of rows) assert.equal(r.type, 'simple-entity', `${r.entity} renders a toggle`);
+  for (const r of rows) {
+    assert.equal(r.type, 'simple-entity', `${r.entity} renders a toggle`);
+    // Its more-info dialog holds the toggle.
+    assert.deepEqual(r.tap_action, { action: 'none' }, `${r.entity} opens its more-info dialog`);
+  }
+});
+
+test('the guest VPN can be turned on before any choice was saved (switch unknown)', () => {
+  const on = allNodes(ctx()).filter((n) => n?.type === 'conditional'
+    && n.row?.tap_action?.perform_action === 'nivuus_wizard.set_guest_vpn' && n.row.tap_action.data.enabled === true);
+  assert.equal(on.length, 1);
+  assert.deepEqual(on[0].conditions.map(({ condition, state, state_not }) => ({ condition, state, state_not })),
+    [{ condition: 'state', state: undefined, state_not: 'on' }]);
 });
 
 test('the host actions go through the admin-only actions, and interrupting ones ask first', () => {
