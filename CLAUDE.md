@@ -415,13 +415,11 @@ without opening the other one.
   ```
   `journalctl`, `/sys`, `/proc` and writes to `/sys` all work normally.
 
-**MQTT broker credentials are NOT in this repository.** `config/agent.yaml` ships
-`CHANGE_ME_MQTT_PASSWORD`, and a `.deb` install replaces the packaged copy. The real
-credentials live in the systemd drop-in
-`/etc/systemd/system/mqtt-system-agent.service.d/mqtt-credentials.conf`
-(`Environment=MQTT_USERNAME/MQTT_PASSWORD`, mode 600). `config.ts` applies these as
-overrides, so **they survive package upgrades** — after any `dpkg -i`, the config
-placeholder is back but the env drop-in still wins.
+**MQTT broker credentials are NOT in this repository.** `config/agent.yaml` names no broker
+account. `MQTT_USERNAME`/`MQTT_PASSWORD` live in `/etc/mqtt-system-agent.env` (mode 600,
+written by home-manager's install hook), which the packaged unit reads with
+`EnvironmentFile=-` (optional). `config.ts` applies them over both YAML layers, so **they
+survive package upgrades**. Keep them out of `/etc/mqtt-system-agent/agent.yaml`: one secret store.
 
 **NUT credentials follow the same rule** (`NUT_USERNAME`/`NUT_PASSWORD` in
 `/etc/mqtt-system-agent.env`, read by `src/features/ups/nutCommands.ts`). The upsd user is
