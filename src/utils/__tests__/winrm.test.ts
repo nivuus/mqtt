@@ -7,7 +7,7 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createWinRMClient } from '../winrm';
+import { createWinRMClient, WinRMClient } from '../winrm';
 import logger from '../logger';
 
 const windowsVm: Record<string, unknown> = {};
@@ -81,6 +81,11 @@ describe('WinRM through the console winvm', () => {
   ])('rejects on a client failure (exit %i), so no caller parses it as output', async (code, message) => {
     windowsVm.client = fakeWinvm(`echo '${message}' >&2; exit ${code}`);
     await expect(createWinRMClient().executeCommand('hostname')).rejects.toThrow(message);
+  });
+
+  it('rejects when winvm hangs past its timeout, rather than reading the kill as "nothing found"', async () => {
+    const client = new WinRMClient(fakeWinvm('exec sleep 30'), 300);
+    await expect(client.executeCommand('tasklist /NH | findstr /i sunshine.exe')).rejects.toThrow(/SIGTERM/);
   });
 
   it('rejects, naming the console package, when winvm is not installed', async () => {

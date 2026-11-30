@@ -51,12 +51,13 @@ function clientFailure(exitCode: number | null, stderr: string): string | null {
  * the remote stdout otherwise, whatever the remote exit status.
  */
 export class WinRMClient {
-  constructor(private readonly winvmPath: string = DEFAULT_WINVM_PATH) {}
+  constructor(private readonly winvmPath: string = DEFAULT_WINVM_PATH,
+              private readonly timeoutMs: number = WINVM_TIMEOUT_MS) {}
 
   async executeCommand(command: string): Promise<string> {
     // One argv element: winvm hands it to winrm_exec.py as is, never to a host shell.
     const result = await execute_argv(this.winvmPath, [command], {
-      timeoutMs: WINVM_TIMEOUT_MS,
+      timeoutMs: this.timeoutMs,
       quiet: true,
       answerExitCodes: [1],
     });
@@ -64,7 +65,13 @@ export class WinRMClient {
       throw new Error(`[WinRM] cannot run ${this.winvmPath} (${result.spawnError}): `
         + 'the console package (nivuus/installer) installs it');
     }
-    const failure = clientFailure(result.exitCode, result.stderr);
+    // A winvm killed (its timeout: a hung guest) writes nothing and reports exit 1, which
+    // would otherwise read as findstr finding nothing.
+    if (result.signal) {
+      throw new Error(`[WinRM] ${this.winvmPath} killed by ${result.signal} `
+        + `(timeout ${this.timeoutMs / 1000}s): the guest did not answer`);
+    }
+        const failure = clientFailure(result.exitCode, result.stderr);
     if (failure !== null) {
       throw new Error(`[WinRM] ${this.winvmPath} exit ${result.exitCode}: ${failure}`);
     }
