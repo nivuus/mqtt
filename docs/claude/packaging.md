@@ -38,8 +38,10 @@ break shows before a merge, not in the release.
 fpm was kept over nfpm: the maintainer scripts rely on fpm's semantics (`--before-upgrade`
 dispatch, `--deb-systemd`, `prerm.sh` called without arguments), and the CI build gives
 control scripts byte-identical to the hand build of 1.6.0+1 (fpm 1.17.0 on the host).
-Switching would mean rewriting all four scripts and re-proving the upgrade from an fpm-built
-package installed in production.
+nfpm's deb scripts are the four raw dpkg hooks only (no upgrade-only hook, no systemd unit
+helper, per its configuration docs, checked 2026-11-30), so switching would mean rewriting the
+three maintainer scripts and re-proving the upgrade from the fpm-built package installed in
+production.
 
 Deploy (on the host, as root):
 
