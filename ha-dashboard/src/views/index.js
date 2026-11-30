@@ -9,15 +9,16 @@ import { storage } from './storage.js';
 import { services } from './services.js';
 import { maintenance, backupEntities } from './maintenance.js';
 import { markdown, section, view } from '../cards.js';
+import { offeredBy } from './host-actions.js';
 
 export const VIEWS = [
-  { key: 'overview', build: (ctx) => overview(ctx.m, ctx.t) },
-  { key: 'performance', build: (ctx) => performance(ctx.m, ctx.t) },
-  { key: 'network', build: (ctx) => network(ctx.m, ctx.t) },
-  { key: 'wifi', build: (ctx) => wifi(ctx.m, ctx.t) },
-  { key: 'firewall', build: (ctx) => firewall(ctx.m, ctx.t) },
+  { key: 'overview', build: (ctx) => overview(ctx.m, ctx.t, offeredBy(ctx.hass)) },
+  { key: 'performance', build: (ctx) => performance(ctx.m, ctx.t, offeredBy(ctx.hass)) },
+  { key: 'network', build: (ctx) => network(ctx.m, ctx.t, offeredBy(ctx.hass)) },
+  { key: 'wifi', build: (ctx) => wifi(ctx.m, ctx.t, offeredBy(ctx.hass)) },
+  { key: 'firewall', build: (ctx) => firewall(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'storage', build: (ctx) => storage(ctx.m, ctx.t) },
-  { key: 'services', build: (ctx) => services(ctx.m, ctx.t) },
+  { key: 'services', build: (ctx) => services(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'maintenance', build: (ctx) => maintenance(ctx.m, ctx.t, backupEntities(ctx.hass)) },
 ];
 

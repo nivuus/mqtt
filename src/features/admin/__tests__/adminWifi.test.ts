@@ -190,3 +190,30 @@ describe('two changes at once', () => {
     expect(radio).toContain('\nssid=visitors\n');
   });
 });
+
+describe('admin.wifi_reload', () => {
+  it('reloads hostapd as the reload button does, and reports it on the last-action sensor', async () => {
+    expect(await admin('wifi_reload', {})).toEqual({ ok: true, applied: 'reload' });
+    client.simulateMessage(TOPIC('command/reload_hostapd'), 'RELOAD_HOSTAPD');
+    await flush();
+    expect(systemctl).toEqual([['reload', 'hostapd'], ['reload', 'hostapd']]);
+    expect(lastAction()).toBe('Reload: done (hostapd reloaded)');
+  });
+
+  it('answers systemd\'s message when hostapd refuses', async () => {
+    hostapdFails = true;
+    expect(await admin('wifi_reload', {})).toEqual({
+      ok: false, failed: 'reload', detail: 'systemctl reload hostapd failed: Job for hostapd.service failed',
+    });
+  });
+
+  it('waits for a change in progress instead of reloading half-written files', async () => {
+    await Promise.all([
+      admin('wifi_update', { ssid: 'guests', new_ssid: 'visitors' }),
+      admin('wifi_reload', {}),
+    ]);
+    // The update's reload, then the requested one: never interleaved with the rewrite.
+    expect(systemctl).toEqual([['reload', 'hostapd'], ['reload', 'hostapd']]);
+    expect(radio).toContain('\nssid=visitors\n');
+  });
+});

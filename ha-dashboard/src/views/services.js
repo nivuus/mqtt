@@ -3,12 +3,12 @@
 import { list, row, table, section, view } from '../cards.js';
 import { serviceRows, SERVICE_COLUMNS, vmRows, VM_COLUMNS } from './rows.js';
 
-export function services(m, t) {
+export function services(m, t, offers) {
   const g = m.gaming;
   return view('services', t('view.services'), [
     section([
-      table(t('section.hostServices'), 'mdi:cogs', SERVICE_COLUMNS(t), serviceRows(m, t)),
-      table(t('section.vms'), 'mdi:monitor', VM_COLUMNS(t), vmRows(m, t)),
+      table(t('section.hostServices'), 'mdi:cogs', SERVICE_COLUMNS(t), serviceRows(m, t, offers)),
+      table(t('section.vms'), 'mdi:monitor', VM_COLUMNS(t), vmRows(m, t, offers)),
     ], { column_span: 2 }),
     section([
       list(t('section.gaming'), 'mdi:controller', [

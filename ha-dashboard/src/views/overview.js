@@ -5,15 +5,15 @@ import { list, row, table, markdown, section, view, when } from '../cards.js';
 import { attentionChecks, noneFailing } from './attention.js';
 import { serviceRows, SERVICE_COLUMNS, vmRows, VM_COLUMNS } from './rows.js';
 
-export function overview(m, t) {
+export function overview(m, t, offers) {
   const checks = attentionChecks(m, t);
   return view('overview', t('view.overview'), [
     section([attention(checks, t), allFine(checks, t)], { column_span: 2 }),
     section([system(m, t), power(m, t)]),
     section([network(m, t), updates(m, t)]),
     section([
-      table(t('section.services'), 'mdi:cogs', SERVICE_COLUMNS(t), serviceRows(m, t)),
-      table(t('section.vms'), 'mdi:monitor', VM_COLUMNS(t), vmRows(m, t)),
+      table(t('section.services'), 'mdi:cogs', SERVICE_COLUMNS(t), serviceRows(m, t, offers)),
+      table(t('section.vms'), 'mdi:monitor', VM_COLUMNS(t), vmRows(m, t, offers)),
     ], { column_span: 2 }),
   ], { max_columns: 2 });
 }
@@ -54,7 +54,8 @@ function network(m, t) {
   return list(t('section.network'), 'mdi:wan', [
     row(uplink?.traffic.down, t('name.download')),
     row(uplink?.traffic.up, t('name.upload')),
-    row(m.guestVpn.switch, t('name.guestVpn')),
+    // A state, not a toggle: switching goes through the admin action (host-actions.js).
+    row(m.guestVpn.switch, t('name.guestVpn'), { type: 'simple-entity' }),
     row(m.guestVpn.state, t('name.guestVpnState')),
     ...m.bridges.map((b) => row(b.count, t('name.devicesOn', { bridge: t.bridge(b.name) }), { icon: 'mdi:devices' })),
   ]);

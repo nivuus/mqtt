@@ -29,7 +29,8 @@ export interface FeatureActions {
   system: 'check_updates' | 'get_status' | 'get_info';
   wizard: 'get_state' | 'set_step' | 'complete' | 'reset';
   vpn: 'import_profile' | 'get_status';
-  admin: 'firewall_rule' | 'interface_zone' | 'wifi_create' | 'wifi_update' | 'wifi_delete' | 'pppoe_credentials';
+  admin: 'firewall_rule' | 'interface_zone' | 'wifi_create' | 'wifi_update' | 'wifi_delete' | 'pppoe_credentials'
+    | 'restart_service' | 'vm_command' | 'wifi_reload' | 'guest_vpn' | 'ups_battery_test';
 }
 
 /**

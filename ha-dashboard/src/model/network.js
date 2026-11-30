@@ -140,7 +140,6 @@ export function wifi(q) {
     summary,
     networks,
     lastAction: q.id(`${HM}_last_action`),
-    reload: q.id(`${HM}_reload_hostapd_btn`),
     // Bridges a new network can join, as the agent offers them.
     bridgeOptions: q.attr(q.id(`${HM}_new_bridge_select`), 'options') ?? [],
     newNetwork: {

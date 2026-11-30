@@ -5,6 +5,7 @@ import { MqttClient, HaDiscoveryPayload } from '../../core/types';
 import { execute_argv } from '../../utils/exec';
 import { Validators, rejectInvalid } from '../../utils/validators';
 import logger from '../../utils/logger';
+import { ActionResult, failure } from '../../core/actionResult';
 
 /**
  * The only payload that restarts a unit: the restart button's press, declared in its
@@ -12,6 +13,9 @@ import logger from '../../utils/logger';
  * ignored, since restarting firewalld, NetworkManager or docker cuts the network.
  */
 export const RESTART_PAYLOAD_PRESS = 'PRESS';
+
+/** A unit's id in its topics and entities: `NetworkManager` -> `networkmanager`. */
+const serviceIdOf = (serviceName: string): string => serviceName.toLowerCase().replace(/[^a-z0-9]/g, '_');
 
 interface ServiceStatus {
   name: string;
@@ -42,7 +46,7 @@ export class SystemdServices extends BaseFeature {
 
   async publishDiscovery(): Promise<void> {
     for (const serviceName of this.retiredServices) {
-      const serviceId = serviceName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const serviceId = serviceIdOf(serviceName);
       const base = `${this.deviceInfo.identifiers[0]}_service_${serviceId}`;
       // An empty retained config is MQTT discovery's "remove this entity".
       await this.mqttClient.publish(this.entityDiscoveryTopic('sensor', `${base}_status`), '', { qos: 1, retain: true });
@@ -50,7 +54,7 @@ export class SystemdServices extends BaseFeature {
     }
     // Create sensor for each service
     for (const serviceName of this.services) {
-      const serviceId = serviceName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const serviceId = serviceIdOf(serviceName);
 
       // Status sensor
       const statusPayload: HaDiscoveryPayload = {
@@ -106,7 +110,7 @@ export class SystemdServices extends BaseFeature {
         return;
       }
       const result = await execute_argv('systemctl', ['is-active', unit]);
-      const serviceId = serviceName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const serviceId = serviceIdOf(serviceName);
 
       const state = result.stdout?.trim() || 'unknown';
       const isActive = state === 'active';
@@ -146,7 +150,7 @@ export class SystemdServices extends BaseFeature {
 
   async setup(): Promise<void> {
     for (const serviceName of this.services) {
-      const serviceId = serviceName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const serviceId = serviceIdOf(serviceName);
       const restartTopic = this.prefixTopic(`${this.featureName}/${serviceId}/restart`);
 
       await this.mqttClient.subscribe(restartTopic, { qos: 1 });
@@ -156,7 +160,7 @@ export class SystemdServices extends BaseFeature {
       const topicStr = topic.toString();
 
       for (const serviceName of this.services) {
-        const serviceId = serviceName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const serviceId = serviceIdOf(serviceName);
         const restartTopic = this.prefixTopic(`${this.featureName}/${serviceId}/restart`);
         if (topicStr !== restartTopic) continue;
 
@@ -164,34 +168,38 @@ export class SystemdServices extends BaseFeature {
         if (message.toString() !== RESTART_PAYLOAD_PRESS) {
           logger.warn(`Ignoring a restart command for ${serviceName} without the press payload.`);
         } else {
-          await this.restartService(serviceName);
+          await this.restart(serviceId);
         }
       }
     });
   }
 
-  private async restartService(serviceName: string): Promise<void> {
-    logger.info(`Restarting service: ${serviceName}`);
-
-    try {
-      const unit = `${serviceName}.service`;
-      if (!Validators.isSystemdUnit(unit)) {
-        rejectInvalid('systemd_unit', unit, 'systemd_services');
-        return;
-      }
-      const result = await execute_argv('sudo', ['systemctl', 'restart', unit]);
-
-      if (result.exitCode === 0) {
-        logger.info(`Service ${serviceName} restarted successfully`);
-        // Wait a bit before checking status
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        await this.checkService(serviceName);
-      } else {
-        logger.error(`Failed to restart service ${serviceName}:`, result.stderr);
-      }
-    } catch (error) {
-      logger.error(`Error restarting service ${serviceName}:`, error);
+  /**
+   * Restarts one of the units this feature watches, named by its topic id (`networkmanager`).
+   * The restart button and the admin action (features/admin) both come here, and nothing
+   * else can be named: the id is looked up in the watched list, never passed to systemctl.
+   */
+  public async restart(serviceId: string): Promise<ActionResult> {
+    const serviceName = this.services.find((name) => serviceIdOf(name) === serviceId);
+    if (!serviceName) return failure('unknown-service', serviceId);
+    const unit = `${serviceName}.service`;
+    if (!Validators.isSystemdUnit(unit)) {
+      rejectInvalid('systemd_unit', unit, 'systemd_services');
+      return failure('invalid', 'service');
     }
+
+    logger.info(`Restarting service: ${serviceName}`);
+    const result = await execute_argv('sudo', ['systemctl', 'restart', unit]);
+    if (result.exitCode !== 0) {
+      const why = result.stderr.trim() || result.spawnError || `exit code ${result.exitCode}`;
+      logger.error(`Failed to restart service ${serviceName}: ${why}`);
+      return failure('restart', why);
+    }
+    logger.info(`Service ${serviceName} restarted successfully`);
+    // Let the unit settle before its state is read back and published.
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    await this.checkService(serviceName);
+    return { ok: true, service: serviceName };
   }
 
   async cleanup(): Promise<void> {

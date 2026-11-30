@@ -3,9 +3,10 @@
 // forwards, each removable, and an add form). Every change is an admin-only
 // action of the nivuus_wizard integration.
 
-import { list, row, buttonRow, table, markdown, section, view, zoneCard, formCard } from '../cards.js';
+import { list, row, table, markdown, section, view, zoneCard, formCard } from '../cards.js';
+import { restartRow } from './host-actions.js';
 
-export function firewall(m, t) {
+export function firewall(m, t, offers) {
   const f = m.firewall;
   const firewalld = m.services.find((s) => s.name === 'firewalld');
   // Zones holding no interface and no rule are firewalld's stock ones: noise.
@@ -22,7 +23,7 @@ export function firewall(m, t) {
       list(t('section.firewall'), 'mdi:shield-check', [
         row(firewalld?.status, t('name.firewalld')),
         row(f.activeZones, t('name.activeZones')),
-        buttonRow(firewalld?.restart, t('action.restartFirewalld'), 'mdi:restart', t('action.restartShort'), t('confirm.firewallRestart')),
+        restartRow(firewalld, t, offers, t('action.restartFirewalld'), t('confirm.firewallRestart')),
       ]),
     ], { column_span: 2 }),
     ...zones.map((z) => section([zoneCard(z)])),

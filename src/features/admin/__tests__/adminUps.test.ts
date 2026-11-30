@@ -1,0 +1,90 @@
+// admin.ups_battery_test starts the quick battery test the UPS button starts. A test on a
+// worn battery can drop the load, the server included: the answer says why it did not run.
+
+import { UpsMonitor } from '../../ups/UpsMonitor';
+import { MockMqttClient } from '../../../mqtt/__tests__/mocks/MockMqttClient';
+import { execute_argv } from '../../../utils/exec';
+import logger from '../../../utils/logger';
+import { WizardHandler } from '../../../websocket/WizardHandler';
+import { registerAdminHandlers } from '../adminWebSocketHandlers';
+
+jest.mock('../../../config', () => ({
+  getConfigManager: jest.fn(() => ({
+    config: {
+      mqtt: { host: 'localhost', port: 1883, base_topic: 'system_agent' },
+      device_info: { name: 'Test', identifiers: ['nivuus'], manufacturer: 'T', model: 'A', sw_version: '1' },
+      // A zero interval turns the periodic battery test off: nothing touches the state file.
+      features: { ups_monitor: { enabled: true, update_interval_seconds: 0, battery_test_interval_days: 0, ups_name: 'ups@localhost' } },
+    },
+  })),
+}));
+
+jest.mock('../../../utils/exec', () => ({ execute_argv: jest.fn() }));
+const exec = execute_argv as jest.MockedFunction<typeof execute_argv>;
+
+const LISTED = 'Instant commands supported on UPS [ups]:\n\ntest.battery.start.deep - Start a deep battery test\ntest.battery.start.quick - Start a quick battery test\n';
+const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+const tests = () => exec.mock.calls.filter(([file, args]) => file === 'upscmd' && !args.includes('-l')).map(([, args]) => args.slice(-2));
+
+let client: MockMqttClient;
+let wizard: WizardHandler;
+let listed: { stdout: string; stderr: string; exitCode: number };
+let upscmd: { stdout: string; stderr: string; exitCode: number };
+const savedEnv = { ...process.env };
+
+const admin = () =>
+  wizard.handleCommand({ id: 't', type: 'action', feature: 'admin', action: 'ups_battery_test', params: {} }) as Promise<Record<string, unknown>>;
+
+beforeEach(async () => {
+  for (const level of ['debug', 'info', 'warn', 'error'] as const) {
+    jest.spyOn(logger, level).mockImplementation(() => logger);
+  }
+  process.env.NUT_USERNAME = 'upsmon';
+  process.env.NUT_PASSWORD = 'nut-secret-55';
+  listed = { stdout: LISTED, stderr: '', exitCode: 0 };
+  upscmd = { stdout: 'OK', stderr: '', exitCode: 0 };
+  exec.mockReset();
+  exec.mockImplementation(async (file, args) => {
+    if (file === 'upscmd') return args.includes('-l') ? listed : upscmd;
+    return { stdout: 'ups.status: OL\n', stderr: '', exitCode: 0 };
+  });
+  client = new MockMqttClient();
+  await client.connect();
+  const feature = new UpsMonitor(client, 'ups_monitor');
+  await feature.start();
+  wizard = new WizardHandler();
+  registerAdminHandlers(wizard, [feature]);
+});
+
+afterEach(() => {
+  process.env = { ...savedEnv };
+  jest.restoreAllMocks();
+});
+
+describe('admin.ups_battery_test', () => {
+  it('starts the quick test, as the button does, and never answers the NUT password', async () => {
+    const answer = await admin();
+    expect(answer).toEqual({ ok: true, command: 'test.battery.start.quick' });
+    client.simulateMessage('system_agent/nivuus/ups_monitor/command/battery_test', 'TEST');
+    await flush();
+    expect(tests()).toEqual([['ups@localhost', 'test.battery.start.quick'], ['ups@localhost', 'test.battery.start.quick']]);
+    expect(JSON.stringify(answer)).not.toContain('nut-secret-55');
+  });
+
+  it('refuses without NUT credentials', async () => {
+    delete process.env.NUT_PASSWORD;
+    expect(await admin()).toEqual({ ok: false, failed: 'no-credentials' });
+    expect(tests()).toEqual([]);
+  });
+
+  it('refuses a UPS that offers no quick test (never the deep one)', async () => {
+    listed = { stdout: 'test.battery.start.deep - Start a deep battery test\n', stderr: '', exitCode: 0 };
+    expect(await admin()).toEqual({ ok: false, failed: 'unsupported', detail: 'ups@localhost' });
+    expect(tests()).toEqual([]);
+  });
+
+  it('answers upscmd\'s message when the UPS refuses', async () => {
+    upscmd = { stdout: '', stderr: 'Error: Access denied', exitCode: 1 };
+    expect(await admin()).toEqual({ ok: false, failed: 'upscmd', detail: 'Error: Access denied' });
+  });
+});

@@ -1,6 +1,8 @@
 /**
  * WebSocket API of the privileged changes: `admin.firewall_rule`, `admin.interface_zone`,
- * `admin.wifi_create`, `admin.wifi_update`, `admin.wifi_delete`, `admin.pppoe_credentials`.
+ * `admin.wifi_create`, `admin.wifi_update`, `admin.wifi_delete`, `admin.pppoe_credentials`,
+ * and the host actions of adminHostHandlers.ts (service restart, VM power, hostapd reload,
+ * guest VPN, UPS battery test).
  *
  * Home Assistant reaches the broker as one client, so on the MQTT command topics the agent
  * cannot tell an administrator from any other Home Assistant user. This channel is the one
@@ -20,6 +22,8 @@ import { FirewallManager } from '../firewall/FirewallManager';
 import { HostapdManager } from '../wifi/HostapdManager';
 import { PppoeCredentials } from '../network/PppoeCredentials';
 import { NetworkChanges } from '../wifi/wifiChanges';
+import { malformed, malformedField, unavailable } from './adminAnswers';
+import { createAdminHostHandlers, hostFeaturesOf } from './adminHostHandlers';
 
 /** What the handlers need from the features; an absent one is not enabled on this agent. */
 export interface AdminFeatures {
@@ -28,18 +32,6 @@ export interface AdminFeatures {
   pppoe?: Pick<PppoeCredentials, 'changeCredentials'>;
 }
 
-type Params = Record<string, unknown>;
-type Answer = { ok: boolean; failed?: string; detail?: string };
-
-const unavailable = (feature: string): Answer => ({ ok: false, failed: 'unavailable', detail: feature });
-const malformed = (field: string): Answer => ({ ok: false, failed: 'invalid', detail: field });
-
-/** The first of `required` that is not a string, or of `optional` that is present and not one. */
-function malformedField(params: Params, required: string[], optional: string[] = []): string | null {
-  for (const key of required) if (typeof params[key] !== 'string') return key;
-  for (const key of optional) if (params[key] !== undefined && typeof params[key] !== 'string') return key;
-  return null;
-}
 
 export function createAdminHandlers({ firewall, wifi, pppoe }: AdminFeatures): FeatureHandlers {
   return {
@@ -92,12 +84,18 @@ export function createAdminHandlers({ firewall, wifi, pppoe }: AdminFeatures): F
   };
 }
 
-/** Registers the `admin` feature with whichever of the three features this agent runs. */
+/**
+ * Registers the `admin` feature: the configuration changes above and the host actions of
+ * adminHostHandlers.ts, with whichever of their features this agent runs.
+ */
 export function registerAdminHandlers(wizard: WizardHandler | null, features: BaseFeature[]): void {
   if (!wizard) return;
-  wizard.registerFeature('admin', createAdminHandlers({
-    firewall: features.find((f): f is FirewallManager => f instanceof FirewallManager),
-    wifi: features.find((f): f is HostapdManager => f instanceof HostapdManager),
-    pppoe: features.find((f): f is PppoeCredentials => f instanceof PppoeCredentials),
-  }));
+  wizard.registerFeature('admin', {
+    ...createAdminHandlers({
+      firewall: features.find((f): f is FirewallManager => f instanceof FirewallManager),
+      wifi: features.find((f): f is HostapdManager => f instanceof HostapdManager),
+      pppoe: features.find((f): f is PppoeCredentials => f instanceof PppoeCredentials),
+    }),
+    ...createAdminHostHandlers(hostFeaturesOf(features)),
+  });
 }
