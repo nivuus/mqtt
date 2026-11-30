@@ -29,21 +29,23 @@ describe('GuestVpn feature', () => {
     await h.nm.remove();
   });
 
-  it('publishes four discovery payloads with unique_ids under guest_vpn', async () => {
+  it('publishes four read-only discovery payloads with unique_ids under guest_vpn, and no switch', async () => {
     await h.start();
     const discovery = h.mqtt.publishedMessages.filter(m => m.topic.startsWith('homeassistant/'));
     const byTopic = Object.fromEntries(discovery.map(m => [m.topic, JSON.parse(String(m.message))]));
     expect(Object.keys(byTopic).sort()).toEqual([
+      'homeassistant/binary_sensor/nivuus/nivuus_guest_vpn_enabled/config',
       'homeassistant/binary_sensor/nivuus/nivuus_guest_vpn_on_orange/config',
       'homeassistant/sensor/nivuus/nivuus_guest_vpn_exit_ip/config',
       'homeassistant/sensor/nivuus/nivuus_guest_vpn_state/config',
-      'homeassistant/switch/nivuus/nivuus_guest_vpn_switch/config',
     ]);
-    const sw = byTopic['homeassistant/switch/nivuus/nivuus_guest_vpn_switch/config'];
-    expect(sw).toMatchObject({
-      name: 'Network Guest VPN Switch', unique_id: 'nivuus_guest_vpn_switch',
-      command_topic: TOPIC('switch/set'), payload_on: 'ON', payload_off: 'OFF',
+    // The owner's choice, read-only: switching is the admin-only action (features/admin).
+    const enabled = byTopic['homeassistant/binary_sensor/nivuus/nivuus_guest_vpn_enabled/config'];
+    expect(enabled).toMatchObject({
+      name: 'Network Guest VPN Enabled Sensor', unique_id: 'nivuus_guest_vpn_enabled',
+      state_topic: TOPIC('switch/state'), payload_on: 'ON', payload_off: 'OFF',
     });
+    expect(enabled.command_topic).toBeUndefined();
     expect(byTopic['homeassistant/sensor/nivuus/nivuus_guest_vpn_state/config']).toMatchObject({
       name: 'Network Guest VPN State Sensor', json_attributes_topic: TOPIC('state/attributes'),
       options: ['connected', 'connecting', 'disabled', 'no_config', 'error'],
@@ -90,6 +92,14 @@ describe('GuestVpn feature', () => {
     await h.send('TOGGLE');
     expect(await h.desiredFile()).toBeUndefined();
     expect(h.nm.calls.filter(c => c.args.includes('up') || c.args.includes('down'))).toHaveLength(0);
+  });
+
+  it('ignores a retained switch command, which the broker would replay on every reconnection', async () => {
+    await h.start();
+    h.mqtt.simulateMessage(TOPIC('switch/set'), 'ON', { retain: true });
+    await h.feature.whenIdle();
+    expect(await h.desiredFile()).toBeUndefined();
+    expect(h.upCalls()).toBe(0);
   });
 
   it('update publishes state, exit ip, on_orange and reconciles DNS', async () => {

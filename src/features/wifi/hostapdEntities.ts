@@ -38,9 +38,8 @@ export function globalEntities(feature: string, topic: Topic, bridges: string[])
     { component: 'button', objectId: 'add_hotspot_btn', payload: {
       name: 'Network WiFi Add Hotspot Button', command_topic: t('command/add_hotspot'),
       payload_press: 'ADD_HOTSPOT', icon: 'mdi:wifi-plus', entity_category: 'config' } },
-    { component: 'button', objectId: 'reload_hostapd_btn', payload: {
-      name: 'Network WiFi Reload Hostapd Button', command_topic: t('command/reload_hostapd'),
-      payload_press: 'RELOAD_HOSTAPD', icon: 'mdi:reload', entity_category: 'config' } },
+    // No reload button: reloading hostapd is the admin-only action (features/admin); the
+    // MQTT command stays for the agent's and the operator's accounts.
   ];
 }
 

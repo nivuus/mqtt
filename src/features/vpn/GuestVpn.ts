@@ -9,6 +9,7 @@
 import { BaseFeature } from '../../core/BaseFeature';
 import { FeatureConfig, MqttClient } from '../../core/types';
 import logger from '../../utils/logger';
+import { ActionResult, failure } from '../../core/actionResult';
 import { guestVpnEntities, guestVpnTopics, snapshotPayloads } from './guestVpnDiscovery';
 import { GuestVpnStatus } from './guestVpnStatus';
 import { GuestVpnSnapshot, GuestVpnSupervisor } from './guestVpnSupervisor';
@@ -52,6 +53,16 @@ export class GuestVpn extends BaseFeature {
     return this.supervisor.currentStatus();
   }
 
+  /**
+   * Switches the guest VPN on or off: the switch entity and the admin action (features/admin)
+   * both come here. A failure is also published in the snapshot, as before.
+   */
+  async switchTo(on: boolean): Promise<ActionResult> {
+    const outcome = await this.supervisor.switchTo(on);
+    if (outcome.failed) return failure(outcome.failed, outcome.detail);
+    return { ok: true, enabled: on, state: outcome.snapshot.status.state };
+  }
+
   /** Resolves once every queued tick, switch command and import has finished. */
   whenIdle(): Promise<void> {
     return this.supervisor.idle();
@@ -65,11 +76,7 @@ export class GuestVpn extends BaseFeature {
 
   protected async setup(): Promise<void> {
     await this.mqttClient.subscribe(this.prefixTopic(this.topics.switchSet));
-    this.mqttClient.on('message', this.onMessage);
-  }
-
-  protected async cleanup(): Promise<void> {
-    this.mqttClient.off('message', this.onMessage);
+    this.listenToCommands(this.onMessage);
   }
 
   /**
@@ -96,7 +103,7 @@ export class GuestVpn extends BaseFeature {
     }
     logger.info(`[${this.featureName}] switch ${command} requested`);
     // switchTo reports its own failures in the published snapshot; this only catches a bug.
-    this.supervisor.switchTo(command === 'ON').catch(err =>
+    this.switchTo(command === 'ON').catch(err =>
       logger.error(`[${this.featureName}] switch ${command} crashed:`, err));
   }
 
