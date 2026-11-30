@@ -88,6 +88,11 @@ describe('WinRM through the console winvm', () => {
     await expect(client.executeCommand('tasklist /NH | findstr /i sunshine.exe')).rejects.toThrow(/SIGTERM/);
   });
 
+  it('rejects when winvm floods its output past the limit, rather than returning the truncated part', async () => {
+    const client = new WinRMClient(fakeWinvm('head -c 2000000 /dev/zero; exit 1'), 10000);
+    await expect(client.executeCommand('hostname')).rejects.toThrow(/output limit/);
+  });
+
   it('rejects, naming the console package, when winvm is not installed', async () => {
     windowsVm.client = join(dir, 'absent-winvm');
     await expect(createWinRMClient().executeCommand('hostname')).rejects.toThrow(/console package/);

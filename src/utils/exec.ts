@@ -2,6 +2,7 @@
 import { exec, execFile, ChildProcess } from 'child_process';
 import logger from './logger';
 import { isCommandAllowed } from './commandWhitelist';
+import { exitedOnItsOwn } from './commandOutcome';
 
 export interface CommandResult {
   stdout: string;
@@ -199,10 +200,6 @@ function failedRun(error: ChildError, stdout: string, stderr: string): CommandRe
   if (typeof code === 'string') return { stdout, stderr, exitCode: 1, spawnError: code };
   if (signal) return { stdout, stderr, exitCode: 1, signal };
   return { stdout, stderr, exitCode: 1 };
-}
-
-function exitedOnItsOwn(result: CommandResult): boolean {
-  return !result.signal && !result.spawnError && !result.outputLimitExceeded;
 }
 
 /**

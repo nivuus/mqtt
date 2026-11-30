@@ -71,6 +71,10 @@ export class WinRMClient {
       throw new Error(`[WinRM] ${this.winvmPath} killed by ${result.signal} `
         + `(timeout ${this.timeoutMs / 1000}s): the guest did not answer`);
     }
+    // Killed for its output, it reports exit 1 too, and its stdout is only a truncated part.
+    if (result.outputLimitExceeded) {
+      throw new Error(`[WinRM] ${this.winvmPath} exceeded the output limit and was killed`);
+    }
         const failure = clientFailure(result.exitCode, result.stderr);
     if (failure !== null) {
       throw new Error(`[WinRM] ${this.winvmPath} exit ${result.exitCode}: ${failure}`);
