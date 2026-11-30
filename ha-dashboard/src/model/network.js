@@ -21,7 +21,8 @@ export function interfaces(q) {
   return q.all(`${FW}_(.+)_zone_select`)
     .filter(({ match }) => !FORM_SELECTS.has(match[1]))
     .map(({ match, entityId }) => ({
-      name: match[1],
+      // The agent states the real name; an older agent leaves only the one in the entity's id.
+      name: q.attr(entityId, 'interface') ?? match[1],
       zoneSelect: entityId,
       zone: q.state(entityId)?.state,
       traffic: traffic(q, match[1]),
@@ -73,7 +74,8 @@ export function wan(ifaces, ppp) {
 
 export function guestVpn(q) {
   return {
-    switch: q.id('guest_vpn_switch'),
+    // The owner's choice, read-only (switching is the admin action nivuus_wizard.set_guest_vpn).
+    enabled: q.id('guest_vpn_enabled'),
     state: q.id('guest_vpn_state'),
     exitIp: q.id('guest_vpn_exit_ip'),
     onOrange: q.id('guest_vpn_on_orange'),
@@ -139,7 +141,6 @@ export function wifi(q) {
     summary,
     networks,
     lastAction: q.id(`${HM}_last_action`),
-    reload: q.id(`${HM}_reload_hostapd_btn`),
     // Bridges a new network can join, as the agent offers them.
     bridgeOptions: q.attr(q.id(`${HM}_new_bridge_select`), 'options') ?? [],
     newNetwork: {

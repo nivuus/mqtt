@@ -2,6 +2,8 @@
 // custom table (table-card.js), core grid (cpu-cores-card.js) and edit cards
 // (edit/form-card.js, edit/zone-card.js).
 
+import { DOMAIN as ADMIN_DOMAIN } from './edit/admin-service.js';
+
 /** A tile, or null when the entity does not exist on this host. */
 export function tile(entity, opts = {}) {
   if (!entity) return null;
@@ -63,16 +65,23 @@ export function table(title, icon, columns, rows, opts = {}) {
   return { type: 'custom:nivuus-table-card', title, icon, columns, rows: list, ...opts };
 }
 
-/** A row action that presses a button entity, confirmed when `confirm` is set. */
-export function pressAction(entity, label, icon, confirm) {
-  if (!entity) return null;
-  return {
-    label, icon,
-    tap_action: {
-      action: 'perform-action', perform_action: 'button.press', target: { entity_id: entity },
-      ...(confirm && { confirmation: { text: confirm } }),
-    },
-  };
+/**
+ * The tap action calling `nivuus_wizard.<service>` with `data`, confirmed when `confirm`
+ * is set. Those actions are admin-only (edit/admin-service.js): Home Assistant refuses
+ * them to anyone else, and shows its own error.
+ */
+export const adminTap = (service, data, confirm) => ({
+  action: 'perform-action', perform_action: `${ADMIN_DOMAIN}.${service}`, data,
+  ...(confirm && { confirmation: { text: confirm } }),
+});
+
+/** A table row action calling an admin-only action; null when `shown` is false. */
+export const adminAction = (shown, label, icon, tap) => (shown ? { label, icon, tap_action: tap } : null);
+
+/** An entities-card row calling an admin-only action; null when `shown` is false. */
+export function adminRow(shown, name, icon, actionName, tap, extra = {}) {
+  if (!shown) return null;
+  return { type: 'button', name, icon, action_name: actionName, tap_action: tap, ...extra };
 }
 
 /** Settings-style list: an entities card with a header icon. */
@@ -92,17 +101,19 @@ export function buttonRow(entity, name, icon, actionName, confirm) {
 }
 
 /**
- * An edit form bound to input entities (edit/form-card.js); null when its
- * button entity does not exist on this host.
+ * An edit form (edit/form-card.js) whose fields read input entities and whose
+ * Save calls an admin-only action; null when none of its entities exists on
+ * this host.
  */
 export function formCard(title, icon, { fields, submit, ...rest }) {
-  if (!submit?.entity) return null;
-  return { type: 'custom:nivuus-form-card', title, icon, fields: fields.filter((f) => f.entity), submit, grid_options: { columns: 'full' }, ...rest };
+  const present = fields.filter((f) => f.entity);
+  if (present.length === 0) return null;
+  return { type: 'custom:nivuus-form-card', title, icon, fields: present, submit, grid_options: { columns: 'full' }, ...rest };
 }
 
 /** The editor of one firewalld zone (edit/zone-card.js). */
-export const zoneCard = (zone, lastAction) => ({
+export const zoneCard = (zone) => ({
   type: 'custom:nivuus-zone-card', zone: zone.name, interfaces: zone.interfaces, otherInterfaces: zone.otherInterfaces,
-  services: zone.services, ports: zone.ports, forwards: zone.forwards, masquerade: zone.masquerade, lastAction,
+  services: zone.services, ports: zone.ports, forwards: zone.forwards, masquerade: zone.masquerade,
   grid_options: { columns: 'full' },
 });

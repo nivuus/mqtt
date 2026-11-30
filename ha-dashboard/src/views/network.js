@@ -1,17 +1,18 @@
 // "Network": throughput, every interface in one table, guest VPN, PPPoE
 // fallback, then the clients of each bridge.
 
-import { list, row, buttonRow, table, history, markdown, section, view, formCard } from '../cards.js';
+import { list, row, table, history, markdown, section, view, formCard } from '../cards.js';
 import { devicesTable } from './templates.js';
+import { guestVpnRows } from './host-actions.js';
 
-export function network(m, t) {
+export function network(m, t, offers) {
   const uplink = m.wan[0];
   return view('network', t('view.network'), [
     section([
       uplink && history([uplink.traffic.down, uplink.traffic.up], { title: t('name.throughput6h'), hours_to_show: 6 }),
       interfaces(m, t),
     ], { column_span: 2 }),
-    section([guestVpn(m, t)]),
+    section([guestVpn(m, t, offers)]),
     section(pppoe(m, t)),
     ...m.bridges.map((b) => section([
       markdown(devicesTable(b.devices, t), {
@@ -22,9 +23,8 @@ export function network(m, t) {
 }
 
 /**
- * One row per interface firewalld knows. A click opens the zone select's
- * more-info dialog: changing a zone reloads firewalld, which has cut the LAN
- * before, so it stays one deliberate step away.
+ * One row per interface firewalld knows. The zone is shown, not edited here:
+ * moving an interface is an admin-only action, on the Firewall tab.
  */
 function interfaces(m, t) {
   const bridges = new Map(m.bridges.map((b) => [b.name.toLowerCase(), b]));
@@ -32,7 +32,6 @@ function interfaces(m, t) {
     const b = bridges.get(i.name.toLowerCase());
     const tr = i.traffic;
     return {
-      entity: i.zoneSelect,
       cells: {
         name: { text: t.iface(i.name) },
         subnet: b ? { entity: b.info } : { text: '—' },
@@ -55,10 +54,10 @@ function interfaces(m, t) {
   ], rows);
 }
 
-function guestVpn(m, t) {
+function guestVpn(m, t, offers) {
   const v = m.guestVpn;
   return list(t('section.guestVpn'), 'mdi:shield-lock-outline', [
-    row(v.switch, t('name.guestVpn')),
+    ...guestVpnRows(v, t, offers),
     row(v.state, t('name.guestVpnState')),
     row(v.exitIp, t('name.exitIp')),
     row(v.onOrange, t('name.guestsOnUplink')),
@@ -76,10 +75,12 @@ function pppoe(m, t) {
     formCard(t('section.pppoeCredentials'), 'mdi:account-key', {
       mode: 'edit',
       fields: [
-        { entity: p.username, label: t('name.username'), required: true },
-        { entity: p.password, label: t('name.password'), required: true },
+        { entity: p.username, key: 'username', always: true, label: t('name.username'), required: true },
+        // Write-only: the field shows empty, and an empty field keeps the stored password.
+        { entity: p.password, key: 'password', omitEmpty: true, label: t('name.password') },
       ],
-      submit: { entity: p.save, label: t('action.save'), icon: 'mdi:content-save', confirm: t('confirm.pppoeSave') },
+      submit: { service: 'set_pppoe_credentials', done: 'admin.done.set_pppoe_credentials',
+        label: t('action.save'), icon: 'mdi:content-save', confirm: t('confirm.pppoeSave') },
       extra: [{ entity: p.test, label: t('action.testConnection'), icon: 'mdi:connection' }],
       status: p.lastAction,
     }),

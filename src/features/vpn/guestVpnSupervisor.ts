@@ -23,6 +23,13 @@ export type { GuestVpnSnapshot } from './guestVpnSnapshot';
 
 type Desired = { value?: boolean; error?: string };
 
+/** What one switch did: the snapshot it published, and the step that failed if one did. */
+export interface SwitchOutcome {
+  snapshot: GuestVpnSnapshot;
+  failed?: 'switch-save' | 'switch';
+  detail?: string;
+}
+
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export class GuestVpnSupervisor {
@@ -64,7 +71,12 @@ export class GuestVpnSupervisor {
     });
   }
 
-  switchTo(on: boolean): Promise<GuestVpnSnapshot> {
+  /**
+   * Saves the owner's choice, then brings the tunnel up or down. Answers the snapshot it
+   * published and, when this switch failed, which step did and why: the switch entity
+   * reads the failure from the snapshot, the admin action from the answer.
+   */
+  switchTo(on: boolean): Promise<SwitchOutcome> {
     return this.queue.run(async () => {
       try {
         await writeDesiredEnabled(this.cfg.stateFile, on);
@@ -72,16 +84,23 @@ export class GuestVpnSupervisor {
       } catch (err) {
         // Kept until a later write succeeds: no tick can tell it is moot.
         this.writeError = `saving the switch choice ${on ? 'ON' : 'OFF'} failed: ${message(err)}`;
-        return this.refresh();
+        return { snapshot: await this.refresh(), failed: 'switch-save', detail: this.writeError };
       }
       this.recovery.startOver();
+      let converged: boolean;
       try {
-        await this.converge(on);
+        converged = await this.converge(on);
         this.switchError = undefined;
       } catch (err) {
         this.switchError = `switching ${on ? 'on' : 'off'} failed: ${message(err)}`;
+        return { snapshot: await this.refresh(), failed: 'switch', detail: this.switchError };
       }
-      return this.refresh();
+      const snapshot = await this.refresh();
+      // Not converged without an exception: no profile to bring up, or NetworkManager's
+      // activation failed (recorded in the status). The choice stays saved and the ticks
+      // retry it, but the tunnel is not in the state asked for: that is not a success.
+      if (!converged) return { snapshot, failed: 'switch', detail: snapshot.status.lastError ?? snapshot.status.state };
+      return { snapshot };
     });
   }
 

@@ -25,7 +25,7 @@ device_info:
   name: "Nivuus" # Friendly name of the device in Home Assistant
   manufacturer: "nivuus"
   model: "System Agent v1.0"
-  sw_version: "0.1.1" # Agent software version, can be updated from package.json
+  # sw_version is not set here: the agent reports the version of its own build (package.json).
 
 # WebSocket Server Configuration for Wizard API
 # This allows direct communication between Home Assistant and the agent
@@ -47,12 +47,11 @@ websocket:
   auth_timeout_ms: 10000      # unauthenticated connections are closed after this
   allowed_origins: []         # browser Origins allowed to connect (HA sends none)
 
-# Windows VM WinRM connection for GPU monitoring and streaming status
+# Windows guest commands (GPU, disks, streaming status) go through the console
+# package's WinRM client, which owns the guest address, account and password
+# (the secret its `secrets` step writes from the wizard's admin_password answer).
 windows_vm:
-  hostname: "192.168.3.2"
-  port: 5985
-  username: "Administrateur"
-  password: "CHANGE_ME_PASSWORD"
+  client: "/usr/local/bin/winvm"
 
 # Feature Configuration
 # Enable/disable and configure individual features here.
@@ -154,8 +153,9 @@ features:
     enabled: true
     update_interval_seconds: 60 # Check Windows disk usage every minute
     volumes: ["C:"] # Optional: specify volumes to monitor, auto-detects all fixed drives if empty
+  # Off since 2026-11-11: the UPS was disconnected for good. Turn it back on with a UPS.
   ups_monitor:
-    enabled: true
+    enabled: false
     update_interval_seconds: 15
     ups_name: "myups@localhost"
     low_battery_threshold: 50

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Agent } from './core/Agent';
-import { initializeConfigManager, getConfigManager } from './config';
+import { initializeConfigManager, getConfigManager, describeConfig } from './config';
 import logger, { initializeLogger } from './utils/logger';
 import minimist from 'minimist';
 import { runCli } from './cli/index';
@@ -11,13 +11,15 @@ const args = minimist(process.argv.slice(2));
 const command = args._[0] as string;
 // Determine config path: flag or default to workspace config/agent.yaml
 const configPath = args.config || path.resolve(process.cwd(), 'config', 'agent.yaml');
+// The host's own settings, laid over the packaged file; defaults to LOCAL_CONFIG_PATH.
+const localConfigPath: string | undefined = args['local-config'];
 
 // Initialize configuration and logger
 try {
-  initializeConfigManager(configPath);
+  initializeConfigManager(configPath, localConfigPath);
   initializeLogger();
   const config = getConfigManager().config;
-  logger.debug('Configuration loaded:', JSON.stringify(config, null, 2));
+  logger.debug('Configuration loaded:', describeConfig(config));
 } catch (e: any) {
   console.error('Configuration error:', e.message);
   process.exit(1);

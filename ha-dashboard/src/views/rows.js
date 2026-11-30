@@ -1,6 +1,6 @@
 // Table rows shared by several views (table-card.js).
 
-import { pressAction } from '../cards.js';
+import { restartAction, vmActions } from './host-actions.js';
 
 export const SERVICE_COLUMNS = (t) => [
   { key: 'name', label: t('col.name'), sortable: true },
@@ -9,7 +9,7 @@ export const SERVICE_COLUMNS = (t) => [
   { key: 'action', label: '', align: 'end' },
 ];
 
-export function serviceRows(m, t) {
+export function serviceRows(m, t, offers) {
   return m.services.map((s) => ({
     entity: s.status,
     cells: {
@@ -17,18 +17,13 @@ export function serviceRows(m, t) {
       state: { entity: s.status, dot: true },
       since: { entity: s.status, kind: 'since', muted: true },
     },
-    actions: [pressAction(s.restart, t('action.restartShort'), 'mdi:restart',
-      t('confirm.serviceRestart', { service: t.service(s.name) }))].filter(Boolean),
+    actions: [restartAction(s, t, offers)].filter(Boolean),
   }));
 }
 
 export const VM_COLUMNS = SERVICE_COLUMNS;
 
-const VM_RUNNING = ['running', 'paused', 'idle', 'in shutdown'];
-const VM_STOPPED = ['shut off', 'crashed', 'pmsuspended'];
-const only = (action, entity, states) => action && { ...action, when: { entity, states } };
-
-export function vmRows(m, t) {
+export function vmRows(m, t, offers) {
   return m.vms.map((v) => ({
     entity: v.state,
     cells: {
@@ -36,11 +31,6 @@ export function vmRows(m, t) {
       state: { entity: v.state, dot: true },
       since: { entity: v.state, kind: 'since', muted: true },
     },
-    // libvirt states (virsh domstate): start what is off, stop what runs.
-    actions: [
-      only(pressAction(v.start, t('action.start'), 'mdi:play'), v.state, VM_STOPPED),
-      only(pressAction(v.stop, t('action.stop'), 'mdi:stop', t('confirm.vmStop', { vm: v.name })), v.state, VM_RUNNING),
-      only(pressAction(v.restart, t('action.restartShort'), 'mdi:restart', t('confirm.vmRestart', { vm: v.name })), v.state, VM_RUNNING),
-    ].filter(Boolean),
+    actions: vmActions(v, t, offers),
   }));
 }

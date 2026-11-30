@@ -35,9 +35,13 @@ The MQTT agent uses a **feature-based architecture** with class inheritance:
 ### Key Components
 
 1. **Configuration System** (`src/config.ts`):
-   - Singleton ConfigManager loads `config/agent.yaml`
-   - Provides fallback configuration if loading fails
-   - **IMPORTANT**: Error fallback uses same `device_info.identifiers` and `base_topic` as normal config to maintain Home Assistant entity consistency
+   - Singleton ConfigManager loads `config/agent.yaml` (packaged defaults, replaced by every upgrade),
+     then lays **`/etc/mqtt-system-agent/agent.yaml`** (host settings, never shipped) over it
+     (`src/configLayers.ts`; [docs/claude/packaging.md](docs/claude/packaging.md)). Never edit the `/opt` copy.
+   - **No fallback**: a missing, empty, malformed or incomplete file (`mqtt.host`, `mqtt.base_topic`,
+     `device_info.identifiers`, `features`) throws `ConfigError`, so the agent exits non-zero and systemd
+     shows it. A built-in minimal fallback used to run a do-nothing agent the unit reported healthy.
+   - `device_info.sw_version` always comes from `package.json` (`0.0.0` checked in, stamped by the build)
 
 2. **MQTT Client** (`src/mqtt/MqttClient.ts`):
    - Wrapper around `mqtt` npm package
@@ -109,11 +113,11 @@ npm run package:deb
 
 ```bash
 
-# 1. Build the Debian package
+# 1. Build the Debian package (version from the tags: git fetch --tags first)
 npm run package:deb
 
-# 2. Install the package
-sudo dpkg -i mqtt-system-agent_1.0.0_amd64.deb
+# 2. Install the package (the build leaves exactly one .deb at the root)
+sudo dpkg -i mqtt-system-agent_*_amd64.deb
 
 # 3. Restart the service to apply changes
 sudo systemctl restart mqtt-system-agent.service
@@ -129,7 +133,7 @@ sudo journalctl -u mqtt-system-agent.service -f
 
 `config/agent.yaml` contains:
 - MQTT broker connection (host: 192.168.0.1, port: 1883)
-- Device info (identifiers, name, model) - **must match error fallback in config.ts**
+- Device info (identifiers, name, model): changing `identifiers` creates a new device in Home Assistant
 - Feature enable/disable flags and update intervals
 
 ### MQTT Connection for Testing
@@ -194,10 +198,11 @@ Topic notes in `docs/claude/`:
 - `guest-vpn-host-notes.md` — guest VPN bench findings: firewalld reload failure (12:09 incident), NM/OpenVPN behaviour
 - `guest-vpn-bench.md` — how to rebuild the isolated bench VM (`scripts/bench/`, not packaged)
 - `guest-vpn-live.md` — live rollout on the router (2026-11-09): steps, outage and recovery timings
+- `packaging.md` — .deb version from the tags, packaged defaults vs `/etc` host settings, why no conffile
 
 ## Critical Implementation Notes
 
-1. **Entity Consistency**: The `device_info.identifiers` must remain consistent between normal and error configurations to prevent duplicate Home Assistant entities
+1. **Entity Consistency**: `device_info.identifiers` must never change, or Home Assistant gets duplicate entities
 
 2. **Feature Registration**: Features must be added to `availableFeatures` map in `Agent.ts` to be discoverable
 
@@ -244,31 +249,51 @@ validation), `hostapdConfigText.ts` (pure text edits of one radio file, unit-tes
   `exitCode`. Before 2026-11-09 the host unit had no `ExecReload` and every reload failed
   while HA said "reloaded successfully".
 - Delete removes the whole `bss=` section; a radio's main network cannot be deleted.
+- The wizard's `wifi.*` actions (`src/websocket/wizard/wifiHandlers.ts`) use these same modules:
+  add = new BSS + restart, delete needs `ssid`, failures throw, `get_networks` returns no password.
 - SSID limit is 32 **bytes** (UTF-8), not characters; SAE passwords may use any script, WPA2
   and mixed-mode passphrases must be 8-63 printable ASCII (802.11i).
-- Known issues left open on purpose: `docs/claude/wifi-known-issues.md` (world-readable files
-  after an HA change; passwords in retained MQTT states).
+- **Passphrases are write-only**: the password state is always the retained `{"value":""}`; a typed
+  one is staged, never echoed; empty = keep the stored one (`docs/claude/command-security.md`).
+- Known issue left open on purpose: `docs/claude/wifi-known-issues.md` (world-readable files after an HA change).
 - Config paths: `/etc/hostapd/2.4Ghz.conf` and `/etc/hostapd/5Ghz.conf`.
 
 ### PPPoE Credentials Management (`src/features/network/PppoeCredentials.ts`)
 
 **Key Features:**
 - **NetworkManager integration**: Reads and writes credentials directly to `/etc/NetworkManager/system-connections/pppoe-enp6s0.835.nmconnection`
-- **Real credential display**: Username and password are read from nmconnection file and displayed in Home Assistant
+- **Username display only**: the username is read from the keyfile; the ISP password is **never
+  published** (its retained state is always `{"value":""}`, which also overwrites a secret retained
+  by agents older than 2026-11-14). A typed password is staged, not echoed; Save with an empty
+  password keeps the stored one.
 - **Connection restart**: Automatically reloads and restarts PPPoE connection after credential changes
 - **No server field**: Previous "server" input was removed as it's not needed for PPPoE configuration
 
 **Critical Implementation Points:**
 - Password input uses `mode: 'password'`: Home Assistant renders an editable, masked input
   (verified on 2026-11-10 in the 2026.11 frontend; `mode: 'text'` showed it in clear on dashboards)
-- Credentials are read with sudo due to nmconnection file permissions (600)
-- INI-style parser for `[pppoe]` section: `username=` and `password=` lines
-- After saving: `nmcli connection reload` + `nmcli connection down/up pppoe-enp6s0.835`
-- Backup created before any modification: `{path}.backup`
+- Form fields arrive on `pppoe_credentials/+/set` (`*` is not an MQTT wildcard: before
+  2026-11-14 the form never reached the agent and Save rewrote the old values).
+- Save (`pppoeProfile.ts`, `pppoeKeyfile.ts`): asks NM whether the profile (by the keyfile's
+  UUID) is active, writes the keyfile atomically 0600 (`vpn/atomicFile.ts`, GLib escapes),
+  `nmcli connection load <file>`, then `nmcli connection up uuid <uuid>` **only if it was
+  active**: the profile is the fallback WAN, kept down while the DHCP WAN works; it is never
+  brought up by a save. Every step's failure is published as `Error: ...` in `last_action`.
+- The "test" button is a status read (`Connection active|inactive`), never `pppd`.
+- No `.backup` copy (a second keyfile in `system-connections/` may be loaded as a profile).
 
 **Legacy files not used:**
 - `/etc/ppp/chap-secrets` and `/etc/ppp/pap-secrets` - monitored but not modified
 - NetworkManager is the single source of truth for active PPPoE configuration
+
+### Connected devices (`src/features/network/ConnectedDevices.ts`)
+- Host names: the bridge's own dnsmasq lease file `/var/lib/NetworkManager/dnsmasq-<bridge>.leases`
+  (`dnsmasqLeases.ts`, 5 fields), then a PTR lookup via Node's `dns.promises.Resolver`
+  (`reverseDns.ts`). Names are untrusted (`cleanHostname`). Only `ip` runs, through `execute_argv`.
+- Vendors (`src/utils/macVendor/`, the only import path): offline from Debian `ieee-data`
+  (`/usr/share/ieee-data/{oui,mam,oui36,iab}.csv`, a `.deb` dependency), longest prefix wins;
+  locally administered MACs (bit 0x02) get a fixed label without lookup. **No MAC ever leaves the
+  host** (the online macvendors lookup was removed on 2026-11-14; a test forbids http imports).
 
 ### Firewall Management (`src/features/firewall/FirewallManager.ts`)
 
@@ -279,9 +304,15 @@ validation), `hostapdConfigText.ts` (pure text edits of one radio file, unit-tes
   `{id, op: add|remove, zone, rule: {kind: service|port|forward, ...}}`, validated, then written
   `--permanent` and at runtime, **never `--reload`** (a live reload cut the LAN on 2026-11-09).
   Exit codes are checked. The answer is the last-action sensor: state `ready|ok|error`, attributes
-  `{command_topic, result: {id, ok, failed?: invalid|permanent|runtime, detail?}}`; the dashboard's
-  zone editor words it. Only the changed zone is re-read before answering. Interface moves use
-  `--change-interface` the same way; the wizard handlers share these functions.
+  `{command_topic, result: {id, ok, failed?: invalid|refused|permanent|runtime, detail?, interface?}}`;
+  the dashboard's zone editor words it. Only the changed zone is re-read before answering. Interface
+  moves use `--change-interface` the same way; the wizard handlers share these functions.
+- **What one message may open** ([docs/claude/command-security.md](docs/claude/command-security.md)): a rule is
+  added only to a zone proven local from `ip -j` (`localZones.ts`), an interface moves only between such zones.
+- **Admin changes over the token WebSocket** (`admin.*`, `src/features/admin/`): Home Assistant's admin-only
+  actions call the methods the MQTT handlers call (`changeRule`, `changeInterfaceZone`; Wi-Fi `createNetwork`,
+  `updateNetwork`, `deleteNetwork`; PPPoE `changeCredentials`). A check goes in those methods, never in one
+  channel; the broker denies Home Assistant the matching command topics (section 4 of the same document).
 - The global port/service and forward forms were withdrawn on 2026-11-10 (`RETIRED_FORM_ENTITIES`).
 - **Zone detail sensors** per active zone: forwards, services, ports (count + list attribute),
   masquerade (`--query-masquerade`: exit 1 = no, declared with `answerExitCodes`).
@@ -309,39 +340,9 @@ validation), `hostapdConfigText.ts` (pure text edits of one radio file, unit-tes
   `clamav`; ClamAV ≥ 1.0 replaces `%f` with a fixed warning sentence. Removed on 2026-11-09.
 
 ### Guest VPN (`src/features/vpn/`, key `guest_vpn`)
-Routes the `publicBridge` guest network through an OpenVPN tunnel. Entities: `ENTITIES.md`; bench
-findings and the firewalld incident: [docs/claude/guest-vpn-host-notes.md](docs/claude/guest-vpn-host-notes.md).
-- Config (`config/agent.yaml`): `update_interval_seconds` 15, `bridge: publicBridge`, optional `state_file`.
-- NM profile `nivuus-guest-vpn`, always addressed by UUID; staging copies use the basenames `_a`/`_b`.
-- Tunnel `nvguest0` (dev-type tun), routing table 200, `ip rule`s on `iif publicBridge`. The tun sits
-  in the existing zone `external`: no zone or policy of its own, and the agent never calls `firewall-cmd`.
-- nft table `inet nivuus_guest_vpn` (guest DNS DNAT) is owned and rewritten by the agent only.
-- The owner's on/off choice lives in `/var/lib/mqtt-system-agent/guest-vpn.json`; the supervisor
-  enforces it every tick in both directions (up when wanted, down when not). Failed activations back
-  off (15 s doubling, cap 5 min, `next_attempt` attribute; reset by a switch command or an import).
-- `connected` = NM activated **and** healthy (`tunnelHealth.ts`): default route via `nvguest0` in
-  table 200, rule 100 `iif publicBridge lookup 200`, and the first pushed IPv4 DNS answers a root NS
-  query from a socket bound to the tun (`dnsProbe.ts`, python3 `SO_BINDTODEVICE`; `dig -b` would
-  follow the main table out of the uplink). NM can stay "activated" after OpenVPN reopened the tun and
-  NM lost table 200 (bench), and `curl --interface` still succeeds then. The DNS DNAT follows health;
-  the ipify exit IP is reported only. Two unhealthy ticks in a row → `down()`, next due tick `up()`.
-- Expected guest fallback when the provider dies silently: DNS table emptied on the first failing
-  tick, tunnel down on the second, so guests are on Orange 15–30 s (+ up to 2×3 s probe timeouts)
-  after the outage; OpenVPN alone (`ping-restart` 120 s + `ping-exit` 60 s) took ~3 min.
-- Rule 99 `iif publicBridge lookup main suppress_prefixlength 0` lets guest traffic to any on-link or
-  more specific main-table prefix (the WAN /23, Docker pools, other LANs) bypass the tunnel; guest
-  isolation from those networks is firewalld's job, not the routing's.
-- The tunnel address is reachable inbound for whatever zone `external` opens: same exposure as the
-  WAN (ruled trade-off of joining `external` rather than a zone of its own).
-- State enum values (`connected`, `no_config`...) are codes shown untranslated in HA: MQTT discovery
-  has no translation keys.
-- `prerm` on `remove` (not `upgrade`) takes the profile down and deletes the nft table, guarded.
-- WebSocket: `vpn.import_profile` (uploads the `.ovpn`; never over MQTT) and `vpn.get_status`.
-- **Never reload firewalld live.** On 2026-11-09 (12:09) a `firewall-cmd --reload` cut the home LAN
-  (see host notes); this includes `FirewallManager` and the wizard handlers. Restart-time only.
-- Package depends on `network-manager-openvpn`, `python3` (DNS probe) and `iproute2` (`package:deb`).
-- Tick commands that only read (`nmcli connection show`, `ip -j`, probes) pass `quiet` to `execute_argv`
-  (attempt logged at debug); every other caller keeps the info line.
+
+Sends the guest network through an OpenVPN profile held by NetworkManager; the profile is uploaded over the
+token WebSocket (`vpn.*`). Implementation notes: [docs/claude/guest-vpn.md](docs/claude/guest-vpn.md).
 
 ### Common Patterns Across Features
 
@@ -356,21 +357,35 @@ findings and the firewalld incident: [docs/claude/guest-vpn-host-notes.md](docs/
   come back at once.
 - MQTT message handlers are registered with `listenToMessages()`, which `stop()` removes. A raw
   `mqttClient.on('message')` in `setup()` adds one more handler at every restart, so each command ran
-  once per reconnection.
+  once per reconnection. A handler that throws or rejects is logged there; it no longer exits the agent.
+- **Command handlers use `listenToCommands()`**, which drops retained messages (the broker replays
+  them on every reconnection); `listenToMessages()` is only for retained state (discovery configs).
+- `MqttClient.publish` / `subscribe` are promise-only (no callbacks). `subscribe` rejects while
+  disconnected: always `await` it (in `setup()`, a failure is logged by `start()` and the next
+  connection restarts the feature). `publish` resolves while disconnected and queues retained messages.
+  `MockMqttClient` mirrors both behaviours.
+- A missing reading is `HA_PAYLOAD_NONE` (`'None'`, `src/core/haPayload.ts`); numeric sensors go
+  through `numericState()`. HA maps only `None` to unknown: `'unknown'` or `'unavailable'` on a sensor
+  with a unit is rejected as non-numeric and logged at every publish.
 - Publish states AFTER publishing discovery entities
-- Use `mode: 'password'` for password fields: they stay editable, masked on screen
+- Use `mode: 'password'` for password fields; it only masks the display, so never publish a secret as state
 
 **MQTT message handling:**
 - Store pending changes in memory until "Apply" button is pressed
-- Echo back state changes immediately for UI responsiveness
+- Echo back state changes immediately for UI responsiveness (never a secret)
 - Use atomic file operations: backup → temp → move → reload service
 
 **Error handling:**
 - `execute_argv` never rejects and logs any non-zero exit at warn. A command whose exit code
   is the answer (`firewall-cmd --query-*`: 1 = no) passes `answerExitCodes: [1]`, and the caller
   still treats any other code as a failure.
-- WinRM goes through `winrm-client` (`src/utils/winrm.ts`), which rejects on failure. Its
-  abandoned ancestor `nodejs-winrm` *returned* the Error, which callers then parsed as output.
+- `execute_argv` logs its argv: a secret a program only takes as argv is passed with
+  `redactArgs: [<index>]` (shown `***` in every log line). Children get `childEnvironment()`,
+  the agent's environment without `AGENT_SECRET_ENV_VARS` (broker / NUT / WinRM passwords,
+  wizard token). The configuration is logged through `describeConfig()`, credentials masked.
+- WinRM goes through the console's `winvm` (`src/utils/winrm.ts`), which rejects on a client
+  failure and resolves with stdout whatever the remote exit status. Client vs remote is told by
+  stderr, never the exit code (`winrm_exec.py` passes the remote status through unchanged).
 - Publish error messages to `{feature_name}/last_action/state` sensor
 - Log errors with logger.error() for debugging
 - Validate inputs before executing system commands
@@ -398,13 +413,11 @@ without opening the other one.
   ```
   `journalctl`, `/sys`, `/proc` and writes to `/sys` all work normally.
 
-**MQTT broker credentials are NOT in this repository.** `config/agent.yaml` ships
-`CHANGE_ME_MQTT_PASSWORD`, and a `.deb` install overwrites the deployed copy. The real
-credentials live in the systemd drop-in
-`/etc/systemd/system/mqtt-system-agent.service.d/mqtt-credentials.conf`
-(`Environment=MQTT_USERNAME/MQTT_PASSWORD`, mode 600). `config.ts` applies these as
-overrides, so **they survive package upgrades** — after any `dpkg -i`, the config
-placeholder is back but the env drop-in still wins.
+**MQTT broker credentials are NOT in this repository.** `config/agent.yaml` names no broker
+account. `MQTT_USERNAME`/`MQTT_PASSWORD` live in `/etc/mqtt-system-agent.env` (mode 600,
+written by home-manager's install hook), which the packaged unit reads with
+`EnvironmentFile=-` (optional). `config.ts` applies them over both YAML layers, so **they
+survive package upgrades**. Keep them out of `/etc/mqtt-system-agent/agent.yaml`: one secret store.
 
 **NUT credentials follow the same rule** (`NUT_USERNAME`/`NUT_PASSWORD` in
 `/etc/mqtt-system-agent.env`, read by `src/features/ups/nutCommands.ts`). The upsd user is
@@ -412,6 +425,13 @@ placeholder is back but the env drop-in still wins.
 `test.battery.stop` — never give it `instcmds = ALL`, which includes `load.off` (cuts the
 host's power). The battery test command is picked from `upscmd -l`, because models differ:
 the APC Back-UPS BX1600MI has no plain `test.battery.start`, only `.quick` and `.deep`.
+
+**The agent holds no WinRM credential.** Guest commands run `/usr/local/bin/winvm`
+(`windows_vm.client`), the console package's pywinrm client, which reads the password file the
+console's `secrets` step writes (`/var/lib/nivuus/guest/secrets/windows-admin.pass`) and logs
+in as `Administrator`. The guest has `Basic = false`, `AllowUnencrypted = false`: a Node client
+without NTLM message encryption (`winrm-client`, removed) gets 401 whatever the password.
+`WINDOWS_ADMIN_PASSWORD` and `windows_vm.{hostname,port,username,password}` are ignored (warned).
 
 **Wizard WebSocket token follows the same rule** (`NIVUUS_WS_TOKEN` in
 `/etc/mqtt-system-agent.env`, ≥ 32 chars, `openssl rand -hex 32`). The channel
