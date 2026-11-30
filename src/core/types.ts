@@ -71,11 +71,12 @@ export interface AgentConfig {
     reject_unauthorized?: boolean;
   };
   device_info: DeviceInfo;
+  /**
+   * The Windows guest. Its address, account and password belong to the console
+   * package and are read by its `winvm`; only the path of that client is set here.
+   */
   windows_vm?: {
-    hostname: string;
-    port: number;
-    username: string;
-    password: string;
+    client?: string;
   };
   websocket?: RawWebSocketConfig;
   features: {

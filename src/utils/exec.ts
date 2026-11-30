@@ -9,6 +9,11 @@ export interface CommandResult {
   exitCode: number | null;
   /** execute_argv*: the errno code (e.g. 'ENOENT') when the program could not be spawned at all. */
   spawnError?: string;
+  /**
+   * execute_argv*: the signal that ended the program, the timeout's included. Such a run still
+   * reports exitCode 1, so a caller to whom 1 is an answer must look here first.
+   */
+  signal?: string;
 }
 
 interface ExecArgvOptions {
@@ -38,7 +43,8 @@ const FORCE_KILL_GRACE_MS = 5000;
 /**
  * The agent's own secrets, read from its environment file, which no child needs: the
  * broker password (config.ts), the NUT password (features/ups/nutCommands.ts), the wizard
- * token (websocket/serverConfig.ts) and the WinRM password (utils/winrm.ts). A child
+ * token (websocket/serverConfig.ts) and WINDOWS_ADMIN_PASSWORD, which utils/winrm.ts no longer
+ * reads but a host may still set until its operator removes it. A child
  * that inherited them could leak them (a crash dump, a debug log, a hook it runs).
  */
 export const AGENT_SECRET_ENV_VARS = ['MQTT_PASSWORD', 'NUT_PASSWORD', 'NIVUUS_WS_TOKEN', 'WINDOWS_ADMIN_PASSWORD'];
@@ -144,7 +150,7 @@ function runFile(file: string, args: string[], input: string | undefined, opts: 
       env: childEnvironment()
     }, (error, stdout, stderr) => {
       if (error) {
-        const anyError = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
+        const anyError = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string; signal?: string };
         if (anyError.killed) {
           logger.warn(`Command "${label}" timed out after ${timeoutMs / 1000}s and was killed`);
         } else if (typeof anyError.code === 'number' && opts.answerExitCodes?.includes(anyError.code)) {
@@ -157,6 +163,10 @@ function runFile(file: string, args: string[], input: string | undefined, opts: 
         // (e.g. 'ENOENT') means the program could not be spawned → treat as 1.
         if (typeof anyError.code === 'string') {
           resolve({ stdout, stderr, exitCode: 1, spawnError: anyError.code });
+          return;
+        }
+        if (anyError.signal) {
+          resolve({ stdout, stderr, exitCode: 1, signal: anyError.signal });
           return;
         }
         resolve({ stdout, stderr, exitCode: typeof anyError.code === 'number' ? anyError.code : 1 });
