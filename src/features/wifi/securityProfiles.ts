@@ -60,34 +60,41 @@ export function securityTypeFromKeyMgmt(keyMgmt: string): SecurityType {
   return 'WPA2-PSK';
 }
 
+/** Why a network cannot be written as is, as a code a caller can word in any language. */
+export type NetworkProblem = 'security' | 'ssid-length' | 'ssid-characters' | 'password-sae' | 'password-wpa2';
+
+const PROBLEM_TEXT: Record<Exclude<NetworkProblem, 'security'>, string> = {
+  'ssid-length': 'SSID must be between 1 and 32 bytes',
+  'ssid-characters': 'SSID contains invalid characters',
+  'password-sae': 'Password must be at least 8 characters, without control characters',
+  'password-wpa2': 'WPA2 and mixed mode need a password of 8 to 63 printable ASCII characters',
+};
+
+/** The problem in English, for the journal and the last-action sensor. */
+export function networkProblemText(problem: NetworkProblem, securityType: string): string {
+  return problem === 'security' ? `Unknown security type: ${securityType}` : PROBLEM_TEXT[problem];
+}
+
 /** Return why a network cannot be written as is, or null when it can. */
-export function validateNetworkConfig(ssid: string, password: string, securityType: string): string | null {
-  if (!isSecurityType(securityType)) {
-    return `Unknown security type: ${securityType}`;
-  }
+export function networkConfigProblem(ssid: string, password: string, securityType: string): NetworkProblem | null {
+  if (!isSecurityType(securityType)) return 'security';
   // hostapd counts the SSID in bytes (802.11 limit: 32 octets), not in characters.
   const ssidBytes = Buffer.byteLength(ssid ?? '', 'utf8');
-  if (ssidBytes === 0 || ssidBytes > 32) {
-    return 'SSID must be between 1 and 32 bytes';
-  }
+  if (ssidBytes === 0 || ssidBytes > 32) return 'ssid-length';
   // Values are written verbatim as `ssid=` / passphrase lines.
-  if (!Validators.isConfigSafeLine(ssid)) {
-    return 'SSID contains invalid characters';
-  }
-  if (securityType === 'Open') {
-    return null;
-  }
+  if (!Validators.isConfigSafeLine(ssid)) return 'ssid-characters';
+  if (securityType === 'Open') return null;
   if (securityType === 'WPA3-SAE') {
     // An SAE password is any byte string: any script is fine, only line breaks are not.
-    if (!password || [...password].length < 8 || !Validators.isConfigSafeLine(password)) {
-      return 'Password must be at least 8 characters, without control characters';
-    }
-    return null;
+    return !password || [...password].length < 8 || !Validators.isConfigSafeLine(password) ? 'password-sae' : null;
   }
   // A WPA2 passphrase (also used by mixed mode) is 8 to 63 printable ASCII characters
   // (IEEE 802.11i): a WPA2 client could not derive the key from anything else.
-  if (!password || password.length < 8 || password.length > 63 || !/^[\x20-\x7e]+$/.test(password)) {
-    return 'WPA2 and mixed mode need a password of 8 to 63 printable ASCII characters';
-  }
-  return null;
+  return !password || password.length < 8 || password.length > 63 || !/^[\x20-\x7e]+$/.test(password) ? 'password-wpa2' : null;
+}
+
+/** The same check, worded in English; null when the network can be written. */
+export function validateNetworkConfig(ssid: string, password: string, securityType: string): string | null {
+  const problem = networkConfigProblem(ssid, password, securityType);
+  return problem ? networkProblemText(problem, securityType) : null;
 }

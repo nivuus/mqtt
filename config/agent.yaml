@@ -48,14 +48,11 @@ websocket:
   auth_timeout_ms: 10000      # unauthenticated connections are closed after this
   allowed_origins: []         # browser Origins allowed to connect (HA sends none)
 
-# Windows VM WinRM connection for GPU monitoring and streaming status
+# Windows guest commands (GPU, disks, streaming status) go through the console
+# package's WinRM client, which owns the guest address, account and password
+# (the secret its `secrets` step writes from the wizard's admin_password answer).
 windows_vm:
-  hostname: "192.168.3.2"
-  port: 5985
-  username: "Administrateur"
-  # Placeholder, never sent: provide WINDOWS_ADMIN_PASSWORD in /etc/mqtt-system-agent.env
-  # (mode 600, survives .deb upgrades, wins over this value).
-  password: "CHANGE_ME_PASSWORD"
+  client: "/usr/local/bin/winvm"
 
 # Feature Configuration
 # Enable/disable and configure individual features here.
@@ -157,8 +154,9 @@ features:
     enabled: true
     update_interval_seconds: 60 # Check Windows disk usage every minute
     volumes: ["C:"] # Optional: specify volumes to monitor, auto-detects all fixed drives if empty
+  # Off since 2026-11-11: the UPS was disconnected for good. Turn it back on with a UPS.
   ups_monitor:
-    enabled: true
+    enabled: false
     update_interval_seconds: 15
     ups_name: "myups@localhost"
     low_battery_threshold: 50

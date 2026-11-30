@@ -78,11 +78,12 @@ test('Wi-Fi networks are paired with their bridge', () => {
 
 test('every VM the agent declared is listed, including names with dashes', () => {
   assert.deepEqual(model.vms.map((v) => v.name), ['Windows', 'Windows-LTSC-test']);
-  assert.ok(model.vms.every((v) => v.start && v.stop && v.restart));
+  // Keyed on the state the actions act on, not on the MQTT buttons (views/host-actions.js).
+  assert.ok(model.vms.every((v) => v.state));
 });
 
 test('services, updates and security events resolve', () => {
-  assert.ok(model.services.some((s) => s.name === 'docker' && s.restart));
+  assert.ok(model.services.some((s) => s.name === 'docker' && s.status));
   assert.ok(model.updates.apt);
   assert.ok(model.updates.containers.length > 10);
   assert.ok(model.security.sshLogin && model.security.virus);

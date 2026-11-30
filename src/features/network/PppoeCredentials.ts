@@ -2,10 +2,11 @@
 
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
-import { execute_command, execute_argv } from '../../utils/exec';
+import { execute_command } from '../../utils/exec';
 import { Validators, rejectInvalid } from '../../utils/validators';
 import logger from '../../utils/logger';
 import * as fs from 'fs';
+import { isProfileActive, readStoredUsername, saveCredentials } from './pppoeProfile';
 
 interface PppoeCredentialsFeatureConfig extends FeatureConfig {
   chap_secrets_path?: string;
@@ -16,6 +17,15 @@ interface PppoeCredentialsFeatureConfig extends FeatureConfig {
 const DEFAULT_CHAP_SECRETS_PATH = '/etc/ppp/chap-secrets';
 const DEFAULT_PAP_SECRETS_PATH = '/etc/ppp/pap-secrets';
 const DEFAULT_NMCONNECTION_PATH = '/etc/NetworkManager/system-connections/pppoe-enp6s0.835.nmconnection';
+
+/**
+ * What saving the credentials answers. `invalid`: refused before anything was written
+ * (`detail`: `username` or `characters`); `save`: the host's own message in `detail`.
+ * `restarted` tells whether the connection was active and has been re-activated.
+ */
+export type PppoeResult =
+  | { ok: true; restarted: boolean }
+  | { ok: false; failed: 'invalid' | 'save'; detail: string };
 
 export class PppoeCredentials extends BaseFeature {
   protected featureConfig: PppoeCredentialsFeatureConfig;
@@ -32,62 +42,9 @@ export class PppoeCredentials extends BaseFeature {
                          };
   }
 
-  // Read PPPoE credentials from NetworkManager connection file
-  // Form values as typed in Home Assistant, staged until Save.
+  // Form values as typed in Home Assistant, staged until Save. The stored password is never
+  // read into it: an empty password means "keep the one in the keyfile".
   private form = { username: '', password: '' };
-
-  private async readNetworkManagerCredentials(): Promise<{ username: string; password: string } | null> {
-    try {
-      const nmPath = this.featureConfig.nmconnection_path || DEFAULT_NMCONNECTION_PATH;
-
-      // Read file with sudo (nmconnection files are restricted to root)
-      const result = await execute_argv('sudo', ['cat', nmPath]);
-
-      if (result.exitCode !== 0) {
-        logger.warn(`Failed to read NetworkManager connection file: ${nmPath}`);
-        return null;
-      }
-
-      const content = result.stdout;
-      let username = '';
-      let password = '';
-
-      // Parse INI-style format for [pppoe] section
-      const lines = content.split('\n');
-      let inPppoeSection = false;
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-
-        if (trimmed === '[pppoe]') {
-          inPppoeSection = true;
-          continue;
-        }
-
-        if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-          inPppoeSection = false;
-          continue;
-        }
-
-        if (inPppoeSection) {
-          if (trimmed.startsWith('username=')) {
-            username = trimmed.substring('username='.length);
-          } else if (trimmed.startsWith('password=')) {
-            password = trimmed.substring('password='.length);
-          }
-        }
-      }
-
-      if (username || password) {
-        return { username, password };
-      }
-
-      return null;
-    } catch (error: any) {
-      logger.error(`Error reading NetworkManager credentials:`, error.message);
-      return null;
-    }
-  }
 
   private async getPppoeConnectionStatus(): Promise<{
     status: string;
@@ -213,10 +170,19 @@ export class PppoeCredentials extends BaseFeature {
     // Initialize states - read real credentials from NetworkManager
     await this.publishState(`${this.featureName}/last_action/state`, 'Ready', true);
 
-    const credentials = await this.readNetworkManagerCredentials();
-    this.form = { username: credentials?.username ?? '', password: credentials?.password ?? '' };
-    await this.publishTextState(`${this.featureName}/username_input/state`, this.form.username);
-    await this.publishTextState(`${this.featureName}/password_input/state`, this.form.password);
+    const nmPath = this.featureConfig.nmconnection_path || DEFAULT_NMCONNECTION_PATH;
+    let username = '';
+    try {
+      username = (await readStoredUsername(nmPath)) ?? '';
+    } catch (error: any) {
+      logger.warn(`Cannot read the PPPoE user name from ${nmPath}: ${error.message}`);
+    }
+    this.form = { username, password: '' };
+    await this.publishTextState(`${this.featureName}/username_input/state`, username);
+    // The ISP password is never published: a retained state is readable by every broker
+    // account allowed on this tree and kept in Home Assistant's history. Publishing the empty
+    // value on every start also overwrites a secret retained by an older agent.
+    await this.publishTextState(`${this.featureName}/password_input/state`, '');
   }
 
   private async checkFileExists(filePath: string): Promise<boolean> {
@@ -285,12 +251,13 @@ export class PppoeCredentials extends BaseFeature {
   protected async setup(): Promise<void> {
     // Subscribe to command topics for PPPoE management
     const commandTopic = this.prefixTopic(`${this.featureName}/command/#`);
-    const inputTopic = this.prefixTopic(`${this.featureName}/*/set`);
+    // `+` is the MQTT single-level wildcard; a `*` is a literal character that matches nothing.
+    const inputTopic = this.prefixTopic(`${this.featureName}/+/set`);
     
     await this.mqttClient.subscribe(commandTopic);
     await this.mqttClient.subscribe(inputTopic);
     
-    this.listenToMessages(this.handleMqttMessage.bind(this));
+    this.listenToCommands(this.handleMqttMessage.bind(this));
   }
 
   private async handleMqttMessage(topic: string, payload: Buffer): Promise<void> {
@@ -302,7 +269,8 @@ export class PppoeCredentials extends BaseFeature {
       await this.publishTextState(`${this.featureName}/username_input/state`, message);
     } else if (topic === this.prefixTopic(`${this.featureName}/password_input/set`)) {
       this.form.password = message;
-      await this.publishTextState(`${this.featureName}/password_input/state`, message);
+      await this.publishTextState(`${this.featureName}/password_input/state`, '');
+      await this.publishState(`${this.featureName}/last_action/state`, 'New password staged; press Save to apply it', true);
     }
 
     // Handle action commands
@@ -313,91 +281,62 @@ export class PppoeCredentials extends BaseFeature {
     }
   }
 
+  /** The Save button: applies the staged form. */
   private async handleSaveCredentialsAction(): Promise<void> {
+    // The values typed in Home Assistant, kept as they arrived. They used to
+    // be read back with mosquitto_sub, which put the broker password on a
+    // command line any local user could list.
+    const result = await this.changeCredentials(this.form.username, this.form.password);
+    if (result.ok) this.form.password = '';
+  }
+
+  /**
+   * Saves the PPPoE user name, and the password when one is given (empty: keep the stored
+   * one), for whichever channel asks: the form entities' Save button or the admin
+   * WebSocket action. The outcome is also published on the last-action sensor.
+   */
+  public async changeCredentials(username: string, password: string): Promise<PppoeResult> {
+    const report = (text: string) => this.publishState(`${this.featureName}/last_action/state`, text, true);
     try {
-      await this.publishState(`${this.featureName}/last_action/state`, 'Saving credentials...', true);
+      await report('Saving credentials...');
 
-      // The values typed in Home Assistant, kept as they arrived. They used to
-      // be read back with mosquitto_sub, which put the broker password on a
-      // command line any local user could list.
-      const newUsername = this.form.username.trim();
-      const newPassword = this.form.password.trim();
+      const newUsername = username.trim();
+      const newPassword = password.trim();
 
-      if (!newUsername || !newPassword) {
-        await this.publishState(`${this.featureName}/last_action/state`, 'Error: Username and password required', true);
-        return;
+      if (!newUsername) {
+        await report('Error: Username required');
+        return { ok: false, failed: 'invalid', detail: 'username' };
       }
 
       // Credentials are written verbatim into an INI file line — reject values
       // containing control characters (newlines, etc.) that would corrupt it.
       if (!Validators.isConfigSafeLine(newUsername) || !Validators.isConfigSafeLine(newPassword)) {
         rejectInvalid('pppoe_credentials', newUsername, this.featureName);
-        await this.publishState(`${this.featureName}/last_action/state`, 'Error: Invalid characters in credentials', true);
-        return;
+        await report('Error: Invalid characters in credentials');
+        return { ok: false, failed: 'invalid', detail: 'characters' };
       }
 
       const nmPath = this.featureConfig.nmconnection_path || DEFAULT_NMCONNECTION_PATH;
-
-      // Read current config
-      const readResult = await execute_argv('sudo', ['cat', nmPath]);
-      if (readResult.exitCode !== 0) {
-        throw new Error(`Failed to read NetworkManager config: ${nmPath}`);
+      const outcome = await saveCredentials(nmPath, newUsername, newPassword || undefined);
+      if (!outcome.ok) {
+        logger.error(`Saving PPPoE credentials for ${this.featureName} failed: ${outcome.error}`);
+        await report(`Error: ${outcome.error}`);
+        return { ok: false, failed: 'save', detail: outcome.error };
       }
-
-      const lines = readResult.stdout.split('\n');
-      const updatedLines: string[] = [];
-      let inPppoeSection = false;
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-
-        if (trimmed === '[pppoe]') {
-          inPppoeSection = true;
-          updatedLines.push(line);
-          continue;
-        }
-
-        if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-          inPppoeSection = false;
-          updatedLines.push(line);
-          continue;
-        }
-
-        if (inPppoeSection) {
-          if (trimmed.startsWith('username=')) {
-            updatedLines.push(`username=${newUsername}`);
-          } else if (trimmed.startsWith('password=')) {
-            updatedLines.push(`password=${newPassword}`);
-          } else {
-            updatedLines.push(line);
-          }
-        } else {
-          updatedLines.push(line);
-        }
-      }
-
-      // Create backup
-      await execute_argv('sudo', ['cp', nmPath, `${nmPath}.backup`]);
-
-      // Write to temp file via fs (no shell → no injection), then move into place
-      const tempFile = `/tmp/pppoe_nm_${Date.now()}.nmconnection`;
-      const content = updatedLines.join('\n');
-      fs.writeFileSync(tempFile, content, { mode: 0o600 });
-      await execute_argv('sudo', ['mv', tempFile, nmPath]);
-      await execute_argv('sudo', ['chmod', '600', nmPath]);
-
-      // Reload NetworkManager connection to apply changes
-      await execute_argv('sudo', ['nmcli', 'connection', 'reload']);
-      await execute_argv('sudo', ['nmcli', 'connection', 'down', 'pppoe-enp6s0.835']);
-      await execute_argv('sudo', ['nmcli', 'connection', 'up', 'pppoe-enp6s0.835']);
-
-      await this.publishState(`${this.featureName}/last_action/state`, 'Credentials saved and connection restarted', true);
+      // Both channels show the saved user name from here on.
+      this.form.username = newUsername;
+      await this.publishTextState(`${this.featureName}/username_input/state`, newUsername);
+      await report(outcome.restarted
+        ? 'Credentials saved; connection restarted'
+        : 'Credentials saved; the connection is inactive and was left down');
       logger.info(`PPPoE credentials updated in ${nmPath}`);
+      return { ok: true, restarted: outcome.restarted };
 
     } catch (error: any) {
       const errorMessage = error.message || 'Unknown error during credential save';
       logger.error(`Error saving PPPoE credentials for ${this.featureName}:`, errorMessage);
-      await this.publishState(`${this.featureName}/last_action/state`, `Error: ${errorMessage}`, true);
+      await report(`Error: ${errorMessage}`);
+      return { ok: false, failed: 'save', detail: errorMessage };
     }
   }
 
@@ -405,15 +344,12 @@ export class PppoeCredentials extends BaseFeature {
     try {
       await this.publishState(`${this.featureName}/last_action/state`, 'Testing connection...', true);
       
-      // Test PPPoE connection
-      const result = await execute_argv('sudo', ['pppd', 'call', 'provider']);
-      
-      if (result.exitCode === 0) {
-        await this.publishState(`${this.featureName}/last_action/state`, 'Connection test successful', true);
-      } else {
-        await this.publishState(`${this.featureName}/last_action/state`, 'Connection test failed', true);
-      }
-      
+      // A status read of the NetworkManager profile: whether it is active. It never brings
+      // the link up (the profile may be a fallback uplink kept down on purpose).
+      const nmPath = this.featureConfig.nmconnection_path || DEFAULT_NMCONNECTION_PATH;
+      const active = await isProfileActive(nmPath);
+      await this.publishState(`${this.featureName}/last_action/state`, active ? 'Connection active' : 'Connection inactive', true);
+
     } catch (error: any) {
       const errorMessage = error.message || 'Unknown error during connection test';
       logger.error(`Error testing PPPoE connection for ${this.featureName}:`, errorMessage);

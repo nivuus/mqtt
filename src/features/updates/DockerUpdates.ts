@@ -61,7 +61,7 @@ export class DockerUpdates extends BaseFeature {
   protected async setup(): Promise<void> {
     const commandTopic = this.prefixTopic(`${this.featureName}/+/command`);
     await this.mqttClient.subscribe(commandTopic);
-    this.mqttClient.on('message', this.boundMessageHandler);
+    this.listenToCommands(this.boundMessageHandler);
   }
 
   private async handleMessage(topic: string, payload: Buffer): Promise<void> {
@@ -301,9 +301,5 @@ export class DockerUpdates extends BaseFeature {
     return serviceName
       .replace(/[-_]/g, ' ')
       .replace(/\b\w/g, c => c.toUpperCase());
-  }
-
-  protected async cleanup(): Promise<void> {
-    this.mqttClient.removeListener('message', this.boundMessageHandler);
   }
 }

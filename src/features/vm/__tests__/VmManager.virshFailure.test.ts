@@ -48,7 +48,8 @@ afterEach(() => jest.restoreAllMocks());
 
 async function startAndReplayRetainedConfig(): Promise<void> {
   await new VmManager(client, 'vm_manager').start();
-  client.simulateMessage(STATE_CONFIG_TOPIC, retainedStateConfig);
+  // The broker replays discovery configs with the retain flag set: they are state, not commands.
+  client.simulateMessage(STATE_CONFIG_TOPIC, retainedStateConfig, { retain: true });
   await flush();
 }
 

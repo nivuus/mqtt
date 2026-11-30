@@ -7,7 +7,6 @@ export function services(q) {
     .map(({ match, entityId }) => ({
       name: match[1],
       status: entityId,
-      restart: q.id(`service_${match[1]}_restart`),
     }))
     .sort((a, b) => naturalCompare(a.name, b.name));
 }
@@ -19,9 +18,6 @@ export function vms(q) {
       return {
         name,
         state: entityId,
-        start: q.id(`vm_manager_${name}_start`),
-        stop: q.id(`vm_manager_${name}_stop`),
-        restart: q.id(`vm_manager_${name}_restart`),
       };
     })
     .sort((a, b) => naturalCompare(a.name, b.name));

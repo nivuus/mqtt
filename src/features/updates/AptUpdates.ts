@@ -73,7 +73,7 @@ export class AptUpdates extends BaseFeature {
   protected async setup(): Promise<void> {
     const commandTopic = this.prefixTopic(`${this.featureName}/apt/command`);
     await this.mqttClient.subscribe(commandTopic);
-    this.mqttClient.on('message', this.boundMessageHandler);
+    this.listenToCommands(this.boundMessageHandler);
   }
 
   private async handleMessage(topic: string, payload: Buffer): Promise<void> {
@@ -365,10 +365,6 @@ export class AptUpdates extends BaseFeature {
 
       logger.info(`Recreated compose project ${project.name}`);
     }
-  }
-
-  protected async cleanup(): Promise<void> {
-    this.mqttClient.removeListener('message', this.boundMessageHandler);
   }
 }
 
