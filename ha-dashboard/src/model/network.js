@@ -74,7 +74,8 @@ export function wan(ifaces, ppp) {
 
 export function guestVpn(q) {
   return {
-    switch: q.id('guest_vpn_switch'),
+    // The owner's choice, read-only (switching is the admin action nivuus_wizard.set_guest_vpn).
+    enabled: q.id('guest_vpn_enabled'),
     state: q.id('guest_vpn_state'),
     exitIp: q.id('guest_vpn_exit_ip'),
     onOrange: q.id('guest_vpn_on_orange'),
@@ -140,7 +141,6 @@ export function wifi(q) {
     summary,
     networks,
     lastAction: q.id(`${HM}_last_action`),
-    reload: q.id(`${HM}_reload_hostapd_btn`),
     // Bridges a new network can join, as the agent offers them.
     bridgeOptions: q.attr(q.id(`${HM}_new_bridge_select`), 'options') ?? [],
     newNetwork: {

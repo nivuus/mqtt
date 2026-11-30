@@ -12,6 +12,7 @@
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
 import logger from '../../utils/logger';
+import { ActionResult, failure } from '../../core/actionResult';
 import { SecurityType, isSecurityType, networkConfigProblem, networkProblemText } from './securityProfiles';
 import {
   NetworkConfig, parseNetworkConfig, listBridges, addBss, updateNetwork, removeNetwork, defaultBridge,
@@ -87,7 +88,7 @@ export class HostapdManager extends BaseFeature {
     }
     if (parts[0] === 'command') {
       if (parts[1] === 'add_hotspot' && message === 'ADD_HOTSPOT') await this.addStagedNetwork();
-      if (parts[1] === 'reload_hostapd' && message === 'RELOAD_HOSTAPD') await this.applyAndReport('reload', 'Reload');
+      if (parts[1] === 'reload_hostapd' && message === 'RELOAD_HOSTAPD') await this.reload();
       return;
     }
     if (parts.length < 3 || !parts[0].startsWith('network_')) return;
@@ -143,6 +144,18 @@ export class HostapdManager extends BaseFeature {
   private async applyChange(action: WifiAction, ssid: string, mode: ApplyMode, done: string): Promise<WifiResult> {
     const result = await this.applyAndReport(mode, done);
     return result.ok ? { ok: true, action, ssid, applied: mode } : { ok: false, action, ssid, failed: 'apply', detail: result.detail };
+  }
+
+  /**
+   * Has hostapd re-read its files (SIGHUP): every Wi-Fi client re-associates. Serves the
+   * reload button and the admin action, and waits for a change in progress: a reload in
+   * the middle of a rewrite would load half the change.
+   */
+  public reload(): Promise<ActionResult> {
+    return this.changes.run(async () => {
+      const result = await this.applyAndReport('reload', 'Reload');
+      return result.ok ? { ok: true, applied: 'reload' } : failure('reload', result.detail);
+    });
   }
 
   // The three changes below serve both channels: the MQTT form entities (handleMqttMessage)

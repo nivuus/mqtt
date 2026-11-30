@@ -5,9 +5,10 @@
 // action of the nivuus_wizard integration. The confirmations say what that
 // costs the clients, as the agent documents it.
 
-import { list, row, buttonRow, table, formCard, section, view } from '../cards.js';
+import { list, row, table, formCard, section, view } from '../cards.js';
+import { reloadWifiRow, restartRow } from './host-actions.js';
 
-export function wifi(m, t) {
+export function wifi(m, t, offers) {
   const w = m.wifi;
   const hostapd = m.services.find((s) => s.name === 'hostapd');
   return view('wifi', t('view.wifi'), [
@@ -17,8 +18,8 @@ export function wifi(m, t) {
         row(hostapd?.status, t('name.hostapd')),
         row(w.summary, t('name.networks')),
         row(w.lastAction, t('name.lastAction')),
-        buttonRow(w.reload, t('action.reloadHostapd'), 'mdi:reload', t('action.reload'), t('confirm.wifiReload')),
-        buttonRow(hostapd?.restart, t('action.restartHostapd'), 'mdi:restart', t('action.restartShort'), t('confirm.wifiRestart')),
+        reloadWifiRow(w, t, offers),
+        restartRow(hostapd, t, offers, t('action.restartHostapd'), t('confirm.wifiRestart')),
       ]),
     ]),
     section([addNetwork(w, t)]),

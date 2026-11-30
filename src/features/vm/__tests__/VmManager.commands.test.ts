@@ -41,6 +41,13 @@ beforeEach(async () => {
 
 afterEach(() => jest.restoreAllMocks());
 
+describe('VmManager discovery', () => {
+  it('declares the VM state sensor and no power button: powering is the admin-only action', () => {
+    const configs = client.publishedMessages.filter((m) => m.topic.startsWith('homeassistant/') && String(m.message));
+    expect(configs.map((m) => m.topic)).toEqual(['homeassistant/sensor/nivuus/nivuus_vm_manager_Windows_state/config']);
+  });
+});
+
 describe('VmManager commands', () => {
   it('ignores a retained STOP', async () => {
     client.simulateMessage(COMMAND_TOPIC, 'STOP', { retain: true });
