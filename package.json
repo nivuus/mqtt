@@ -8,6 +8,7 @@
   "scripts": {
     "test": "jest && npm run test:dashboard",
     "build": "tsc",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
     "start": "node dist/index.js",
     "package:executable": "rm -rf dist && npm run build && pkg . --targets node22-linux-x64 --output dist/mqtt-system-agent",
     "package:deb": "scripts/package-deb.sh",
@@ -17,7 +18,6 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "devDependencies": {
     "@types/jest": "^30.0.0",
-    "@types/js-yaml": "^4.0.9",
     "@types/minimist": "^1.2.5",
     "@types/node": "^22.15.18",
     "@types/ws": "^8.18.2",
@@ -28,7 +28,7 @@
     "typescript": "^5.8.3"
   },
   "dependencies": {
-    "js-yaml": "^4.1.0",
+    "js-yaml": "^5.5.0",
     "minimist": "^1.2.8",
     "mqtt": "^5.16.1",
     "systeminformation": "^5.33.26",

@@ -7,6 +7,7 @@ import { execute_argv } from '../../../utils/exec';
 import logger from '../../../utils/logger';
 import { WizardHandler } from '../../../websocket/WizardHandler';
 import { registerAdminHandlers } from '../adminWebSocketHandlers';
+import { runNutInstantCommand } from '../../ups/nutInstantCommand';
 
 jest.mock('../../../config', () => ({
   getConfigManager: jest.fn(() => ({
@@ -21,15 +22,17 @@ jest.mock('../../../config', () => ({
 
 jest.mock('../../../utils/exec', () => ({ execute_argv: jest.fn() }));
 const exec = execute_argv as jest.MockedFunction<typeof execute_argv>;
+// The test itself goes to upsd over its socket (nutInstantCommand.ts), never through upscmd.
+jest.mock('../../ups/nutInstantCommand', () => ({ runNutInstantCommand: jest.fn() }));
+const run = runNutInstantCommand as jest.MockedFunction<typeof runNutInstantCommand>;
 
 const LISTED = 'Instant commands supported on UPS [ups]:\n\ntest.battery.start.deep - Start a deep battery test\ntest.battery.start.quick - Start a quick battery test\n';
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
-const tests = () => exec.mock.calls.filter(([file, args]) => file === 'upscmd' && !args.includes('-l')).map(([, args]) => args.slice(-2));
+const tests = () => run.mock.calls.map(([ups, command]) => [ups, command]);
 
 let client: MockMqttClient;
 let wizard: WizardHandler;
 let listed: { stdout: string; stderr: string; exitCode: number };
-let upscmd: { stdout: string; stderr: string; exitCode: number };
 const savedEnv = { ...process.env };
 
 const admin = () =>
@@ -42,10 +45,11 @@ beforeEach(async () => {
   process.env.NUT_USERNAME = 'upsmon';
   process.env.NUT_PASSWORD = 'nut-secret-55';
   listed = { stdout: LISTED, stderr: '', exitCode: 0 };
-  upscmd = { stdout: 'OK', stderr: '', exitCode: 0 };
+  run.mockReset();
+  run.mockResolvedValue(undefined);
   exec.mockReset();
   exec.mockImplementation(async (file, args) => {
-    if (file === 'upscmd') return args.includes('-l') ? listed : upscmd;
+    if (file === 'upscmd' && args.includes('-l')) return listed;
     return { stdout: 'ups.status: OL\n', stderr: '', exitCode: 0 };
   });
   client = new MockMqttClient();
@@ -87,8 +91,13 @@ describe('admin.ups_battery_test', () => {
     expect(tests()).toEqual([]);
   });
 
-  it('answers upscmd\'s message when the UPS refuses', async () => {
-    upscmd = { stdout: '', stderr: 'Error: Access denied', exitCode: 1 };
-    expect(await admin()).toEqual({ ok: false, failed: 'upscmd', detail: 'Error: Access denied' });
+  it('answers upsd\'s message when the UPS refuses', async () => {
+    run.mockRejectedValue(new Error('upsd refused INSTCMD: ERR ACCESS-DENIED'));
+    expect(await admin()).toEqual({ ok: false, failed: 'upsd', detail: 'upsd refused INSTCMD: ERR ACCESS-DENIED' });
+  });
+
+  it('never puts the NUT password on a command line', async () => {
+    await admin();
+    for (const [, args] of exec.mock.calls) expect(args).not.toContain('nut-secret-55');
   });
 });

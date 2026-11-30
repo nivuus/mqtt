@@ -31,12 +31,19 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * The file's one YAML document, or undefined for a file with none (empty, or comments only).
+ * js-yaml 5's load() throws on a stream without a document; loadAll() returns [] for it.
+ */
 function parseYaml(configPath: string, contents: string): unknown {
+  let documents: unknown[];
   try {
-    return yaml.load(contents);
+    documents = yaml.loadAll(contents);
   } catch (error) {
     throw new ConfigError(configPath, `is not valid YAML (${(error as Error).message})`);
   }
+  if (documents.length > 1) throw new ConfigError(configPath, `holds ${documents.length} YAML documents, not one`);
+  return documents[0];
 }
 
 /** Reads a YAML file that must exist. */

@@ -175,15 +175,17 @@ export class SystemdServices extends BaseFeature {
     }
 
     logger.info(`Restarting service: ${serviceName}`);
+    // Without --no-block, systemctl returns once the restart job is over, so the state
+    // read right after it is the unit's real one: no settle delay.
     const result = await execute_argv('sudo', ['systemctl', 'restart', unit]);
     if (result.exitCode !== 0) {
       const why = result.stderr.trim() || result.spawnError || `exit code ${result.exitCode}`;
       logger.error(`Failed to restart service ${serviceName}: ${why}`);
+      // Either way Home Assistant shows what the unit is now, not what it was.
+      await this.checkService(serviceName);
       return failure('restart', why);
     }
     logger.info(`Service ${serviceName} restarted successfully`);
-    // Let the unit settle before its state is read back and published.
-    await new Promise(resolve => setTimeout(resolve, 2000));
     await this.checkService(serviceName);
     return { ok: true, service: serviceName };
   }

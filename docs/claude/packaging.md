@@ -65,8 +65,10 @@ dpkg -i mqtt-system-agent_<version>_amd64.deb
   defaults: mappings merge key by key at any depth, scalars and lists replace whole. Absent or
   comments only → no override; malformed or not a mapping → `ConfigError` (the unit fails).
   `--local-config <path>` points elsewhere (tests, development).
-- Credentials stay in the environment (`MQTT_USERNAME`/`MQTT_PASSWORD`, `NUT_*`), which wins
-  over both files.
+- Credentials stay in the environment (`MQTT_USERNAME`/`MQTT_PASSWORD`, `NUT_*`,
+  `NIVUUS_WS_TOKEN`), which wins over both files. The packaged unit reads them from
+  `/etc/mqtt-system-agent.env` (`EnvironmentFile=-`, optional, mode 600, never shipped); the
+  packaged `agent.yaml` names no broker account.
 
 ### Why not a conffile
 
