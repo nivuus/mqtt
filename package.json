@@ -21,7 +21,7 @@
     "@types/minimist": "^1.2.5",
     "@types/node": "^22.15.18",
     "@types/ws": "^8.18.2",
-    "@yao-pkg/pkg": "^6.25.0",
+    "@yao-pkg/pkg": "^6.26.0",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
@@ -31,9 +31,9 @@
     "js-yaml": "^4.1.0",
     "minimist": "^1.2.8",
     "mqtt": "^5.16.1",
-    "systeminformation": "^5.33.19",
+    "systeminformation": "^5.33.23",
     "winrm-client": "^0.0.12",
-    "ws": "^8.22.2"
+    "ws": "^8.23.0"
   },
   "description": "",
   "pkg": {
