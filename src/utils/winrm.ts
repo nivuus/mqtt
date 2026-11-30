@@ -38,7 +38,7 @@ const WINVM_TIMEOUT_MS = 60000;
  * command's stderr behind "[stderr]" and nothing else, so any other stderr on a
  * non-zero exit is the client's own ("error: ...", "winvm: ...", a traceback).
  */
-function clientFailure(exitCode: number | null, stderr: string): string | null {
+function clientFailure(exitCode: number, stderr: string): string | null {
   const text = stderr.trim();
   if (exitCode === 0 || text === '' || text.startsWith('[stderr]')) return null;
   return text.split('\n')[0];

@@ -203,3 +203,45 @@ describe("child environment", () => {
     expect(/^LC_ALL=C\.utf8$/m.test(stdout)).toBe(true);
   });
 });
+
+describe("how a run ended reaches the caller", () => {
+  // Past the 1 MiB maxBuffer: Node kills the child and reports a string error code.
+  const OVERFLOW = "head -c 2000000 /dev/zero";
+  const warned = () => (logger.warn as unknown as jest.Mock).mock.calls.flat().map(String);
+
+  it.each([
+    ["execute_command", () => execute_command("/bin/sh -c 'exit 7'", false)],
+    ["execute_argv", () => execute_argv("sh", ["-c", "exit 7"])],
+  ])("%s returns the program's own exit code", async (_name, run) => {
+    expect(await run()).toEqual({ stdout: "", stderr: "", exitCode: 7 });
+  });
+
+  it.each([
+    ["execute_command", () => execute_command("/bin/sh -c 'sleep 5'", false, 200)],
+    ["execute_argv", () => execute_argv("sh", ["-c", "sleep 5"], { timeoutMs: 200 })],
+  ])("%s reports a timed-out run as exit code 1 with the signal that ended it", async (_name, run) => {
+    const result = await run();
+    expect(result).toMatchObject({ exitCode: 1, signal: "SIGTERM" });
+    expect(result.spawnError).toBeUndefined();
+  });
+
+  it.each([
+    // A whitelisted prefix, then the spawned shell kills itself ($$ is that shell).
+    ["execute_command", () => execute_command("cat /dev/null; kill -9 $$", false)],
+    ["execute_argv", () => execute_argv("sh", ["-c", "kill -9 $$"])],
+  ])("%s reports a run killed by a signal as exit code 1 with that signal", async (_name, run) => {
+    expect(await run()).toMatchObject({ exitCode: 1, signal: "SIGKILL" });
+  });
+
+  it.each([
+    ["execute_command", () => execute_command(`/bin/sh -c '${OVERFLOW}'`, false)],
+    ["execute_argv", () => execute_argv("sh", ["-c", OVERFLOW])],
+  ])("%s reports output past the buffer as an overflow, not a spawn failure nor a timeout", async (_name, run) => {
+    const result = await run();
+    expect(result.exitCode).toBe(1);
+    expect(result.outputLimitExceeded).toBe(true);
+    expect(result.spawnError).toBeUndefined();
+    expect(warned().some(line => line.includes("timed out"))).toBe(false);
+    expect(warned().some(line => line.includes("output limit"))).toBe(true);
+  });
+});
