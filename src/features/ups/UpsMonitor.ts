@@ -8,6 +8,7 @@ import logger from '../../utils/logger';
 import { ActionResult, failure } from '../../core/actionResult';
 import { nutCredentialsFromEnv, parseInstantCommands, pickBatteryTestCommand } from './nutCommands';
 import { PeriodicBatteryTest } from './batteryTestSchedule';
+import { runNutInstantCommand } from './nutInstantCommand';
 
 const DEFAULT_TEST_STATE_FILE = '/var/lib/mqtt-system-agent/ups-battery-test.last';
 
@@ -161,13 +162,17 @@ export class UpsMonitor extends BaseFeature {
       logger.error(`[${this.featureName}] Battery test refused: ${upsName} offers no quick battery test (${listed.stderr || 'none listed'})`);
       return failure('unsupported', upsName);
     }
-    const result = await execute_argv('upscmd', ['-u', credentials.username, '-p', credentials.password, upsName, testCommand]);
-    if (result.exitCode === 0) {
-      logger.info(`[${this.featureName}] Battery test initiated (${testCommand})`);
-      return { ok: true, command: testCommand };
+    // Over upsd's socket, never `upscmd -p`: a password in argv is readable by
+    // every local user (see nutInstantCommand.ts).
+    try {
+      await runNutInstantCommand(upsName, testCommand, credentials);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      logger.error(`[${this.featureName}] Battery test failed: ${why}`);
+      return failure('upsd', why);
     }
-    logger.error(`[${this.featureName}] Battery test failed: ${result.stderr}`);
-    return failure('upscmd', result.stderr.trim() || result.spawnError || `exit code ${result.exitCode}`);
+    logger.info(`[${this.featureName}] Battery test initiated (${testCommand})`);
+    return { ok: true, command: testCommand };
   }
 
   protected async update(): Promise<void> {
