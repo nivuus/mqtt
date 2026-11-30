@@ -113,11 +113,10 @@ npm run package:deb
 
 ```bash
 
-# 1. Build the Debian package (version from the tags: git fetch --tags first)
-npm run package:deb
-
-# 2. Install the package (the build leaves exactly one .deb at the root)
-sudo dpkg -i mqtt-system-agent_*_amd64.deb
+# 1. Download the release's .deb and check it (docs/claude/packaging.md, "Release asset")
+gh release download v<version> -R nivuus/mqtt -p 'mqtt-system-agent_*_amd64.deb' -p SHA256SUMS
+# 2. Install it (a local build is `npm run package:deb`, version from the tags)
+sudo dpkg -i mqtt-system-agent_<version>_amd64.deb
 
 # 3. Restart the service to apply changes
 sudo systemctl restart mqtt-system-agent.service
@@ -198,7 +197,7 @@ Topic notes in `docs/claude/`:
 - `guest-vpn-host-notes.md` — guest VPN bench findings: firewalld reload failure (12:09 incident), NM/OpenVPN behaviour
 - `guest-vpn-bench.md` — how to rebuild the isolated bench VM (`scripts/bench/`, not packaged)
 - `guest-vpn-live.md` — live rollout on the router (2026-11-09): steps, outage and recovery timings
-- `packaging.md` — .deb version from the tags, packaged defaults vs `/etc` host settings, why no conffile
+- `packaging.md` — .deb version from the tags, release asset (fpm on CI), packaged defaults vs `/etc` host settings, why no conffile
 
 ## Critical Implementation Notes
 

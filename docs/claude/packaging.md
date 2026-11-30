@@ -20,9 +20,38 @@ duration of the build (restored on exit) so `device_info.sw_version` matches dpk
 deletes any `mqtt-system-agent_*_amd64.deb` at the root (the installer ISO copies every
 `*.deb` there), so a failed build leaves no stale package behind.
 
-The release workflow of this repo still passes no `build-command`: fpm is not on the runner,
-and the gh token used by sessions has no `workflow` scope. Until that lands, the .deb is
-built locally.
+## Release asset
+
+Every release publishes `mqtt-system-agent_<version>_amd64.deb` next to the source archive.
+`.github/workflows/release.yml` passes the shared workflow
+`build-command: sudo scripts/install-fpm.sh && npm ci && npm run package:deb` (it exports
+`VERSION`, read by `deb-version.sh`) and `artifact-glob: mqtt-system-agent_*_amd64.deb`; the
+asset is listed in `SHA256SUMS`. `node-version: 22` matches pkg's `node22` target.
+
+fpm is a Ruby gem that no runner image carries; the image has Ruby and RubyGems
+(ubuntu-26.04: 3.3.8 / 3.6.7). `scripts/install-fpm.sh` installs the pinned `FPM_VERSION`
+(1.18.0) and does nothing when that version is already on PATH. Bump it in its own PR and
+compare `dpkg-deb -I`/`-c` with the previous package. The `deb` job of `ci.yml` runs the same
+command on every pull request and uploads the package as a workflow artifact, so a packaging
+break shows before a merge, not in the release.
+
+fpm was kept over nfpm: the maintainer scripts rely on fpm's semantics (`--before-upgrade`
+dispatch, `--deb-systemd`, `prerm.sh` called without arguments), and the CI build gives
+control scripts byte-identical to the hand build of 1.6.0+1 (fpm 1.17.0 on the host).
+Switching would mean rewriting all four scripts and re-proving the upgrade from an fpm-built
+package installed in production.
+
+Deploy (on the host, as root):
+
+```bash
+gh release download v<version> -R nivuus/mqtt -p 'mqtt-system-agent_*_amd64.deb' -p SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+gh attestation verify mqtt-system-agent_<version>_amd64.deb -R nivuus/mqtt
+dpkg -i mqtt-system-agent_<version>_amd64.deb
+```
+
+`gh attestation verify` needs the shared workflow to attest every listed asset, not only
+`*.tar.gz` (nivuus/.github, `subject-checksums: release-assets/SHA256SUMS`).
 
 ## Packaged defaults and host settings
 
