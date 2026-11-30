@@ -55,7 +55,7 @@ The MQTT agent uses a **feature-based architecture** with class inheritance:
 
 4. **Features** (`src/features/`):
    - Each subdirectory represents a category (cpu, memory, disk, network, etc.)
-   - Features must extend BaseFeature and implement abstract methods
+   - Features must extend BaseFeature and implement its abstract methods (`publishDiscovery()`, `update()`)
    - Features self-register their Home Assistant entities via MQTT discovery
 
 ### MQTT Topic Structure
@@ -77,7 +77,8 @@ homeassistant/                          # HA Discovery prefix
 ### Adding a New Feature
 
 1. Create class extending BaseFeature in appropriate `src/features/` subdirectory
-2. Implement required methods: `setupDiscovery()`, `update()`, `setupCommandHandlers()`
+2. Implement `publishDiscovery()` and `update()`; optional `setup()`/`cleanup()`; subscribe
+   with `listenToMessages()` so `stop()` removes the listener
 3. Add to `availableFeatures` map in `src/core/Agent.ts`
 4. Add configuration to `config/agent.yaml`
 ## Development Commands
@@ -90,6 +91,8 @@ npm run build
 
 # Start the agent (requires build first)
 npm start
+
+npm run typecheck   # sources AND tests (build skips tests); CI runs it via ci-node.yml
 
 # Run tests
 npm test
@@ -138,19 +141,22 @@ sudo journalctl -u mqtt-system-agent.service -f
 
 ### MQTT Connection for Testing
 
+No shared `mqtt` account: one Dynamic Security account per client (home-manager
+`docs/claude/mqtt-accounts.md`). `-P` is visible in `ps`: prefer a prompt or password file.
+
 ```bash
 # Subscribe to all Home Assistant discovery messages
-mosquitto_sub -h 192.168.0.1 -t "homeassistant/#" -v -u mqtt -P CHANGE_ME_MQTT_PASSWORD
+mosquitto_sub -h 192.168.0.1 -t "homeassistant/#" -v -u <account> -P <password>
 
 # Subscribe to all agent state topics
-mosquitto_sub -h 192.168.0.1 -t "system_agent/#" -v -u mqtt -P CHANGE_ME_MQTT_PASSWORD
+mosquitto_sub -h 192.168.0.1 -t "system_agent/#" -v -u <account> -P <password>
 ```
 
 ## Code Style Guidelines
 
 From `.github/copilot-instructions.md`:
 
-- **File Organization**: Maximum 200 lines per file - split if larger
+- **File Organization**: Maximum 500 lines per file (suite rule, enforced by CI) - split along a real seam if larger
 - **Architecture**: Use classes and inheritance extensively
 - **Modularity**: Each file should be self-contained and minimal
 - **Comments**: English only
@@ -181,7 +187,7 @@ All entities are linked to a single device in HA with:
 │   ├── mqtt/              # MQTT client wrapper
 │   ├── utils/             # Utilities (logger, exec, MAC vendor lookup)
 │   ├── homeassistant/     # HA discovery services
-│   ├── cli/               # CLI tools for sending alerts/events
+│   ├── cli/               # `event` CLI (no `alert` command, see docs/CLI.md)
 │   └── config.ts          # Configuration manager (CRITICAL: maintains entity consistency)
 ├── config/
 │   └── agent.yaml         # Main configuration file
@@ -193,6 +199,8 @@ All entities are linked to a single device in HA with:
 plain ES modules, `npm run test:dashboard`). It finds entities by **unique_id**, so renaming an
 entity's `unique_id` or `objectId` breaks it: run its tests (`test/fixtures/host.json`). See
 `ha-dashboard/README.md` for deployment.
+
+User docs: `README.md`, `docs/CLI.md`, `docs/ALERTS.md`, `ENTITIES.md` (index: `docs/index.md`).
 
 Topic notes in `docs/claude/`:
 - `guest-vpn-host-notes.md` — guest VPN bench findings: firewalld reload failure (12:09 incident), NM/OpenVPN behaviour
@@ -317,12 +325,8 @@ validation), `hostapdConfigText.ts` (pure text edits of one radio file, unit-tes
 - **Zone detail sensors** per active zone: forwards, services, ports (count + list attribute),
   masquerade (`--query-masquerade`: exit 1 = no, declared with `answerExitCodes`).
 
-**Active Zones (Current Configuration):**
-- **docker**: 5 interfaces, masquerade enabled, 7 port forwards to 192.168.3.2
-- **external**: enp6s0.835 + ppp0, masquerade enabled, target REJECT, exposed services
-- **home**: localBridge, target ACCEPT, 26 services, no masquerade
-- **internal**: enp15s0 + internalBridge + vnet17 + enp14s0, 11 services
-- **public**: publicBridge, masquerade enabled, target REJECT
+The zone layout is the host's (documented in `nivuus/installer`): read it live with
+`firewall-cmd --get-active-zones`, never from a snapshot (the one kept here had gone stale).
 
 ### ClamAV detections (`src/features/events/EventMonitor.ts`, `clamavDetection.ts`)
 
@@ -413,13 +417,11 @@ without opening the other one.
   ```
   `journalctl`, `/sys`, `/proc` and writes to `/sys` all work normally.
 
-**MQTT broker credentials are NOT in this repository.** `config/agent.yaml` ships
-`CHANGE_ME_MQTT_PASSWORD`, and a `.deb` install replaces the packaged copy. The real
-credentials live in the systemd drop-in
-`/etc/systemd/system/mqtt-system-agent.service.d/mqtt-credentials.conf`
-(`Environment=MQTT_USERNAME/MQTT_PASSWORD`, mode 600). `config.ts` applies these as
-overrides, so **they survive package upgrades** — after any `dpkg -i`, the config
-placeholder is back but the env drop-in still wins.
+**MQTT broker credentials are NOT in this repository.** `config/agent.yaml` names no broker
+account. `MQTT_USERNAME`/`MQTT_PASSWORD` live in `/etc/mqtt-system-agent.env` (mode 600,
+written by home-manager's install hook), which the packaged unit reads with
+`EnvironmentFile=-` (optional). `config.ts` applies them over both YAML layers, so **they
+survive package upgrades**. Keep them out of `/etc/mqtt-system-agent/agent.yaml`: one secret store.
 
 **NUT credentials follow the same rule** (`NUT_USERNAME`/`NUT_PASSWORD` in
 `/etc/mqtt-system-agent.env`, read by `src/features/ups/nutCommands.ts`). The upsd user is
