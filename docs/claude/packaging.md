@@ -48,12 +48,20 @@ Deploy (on the host, as root):
 ```bash
 gh release download v<version> -R nivuus/mqtt -p 'mqtt-system-agent_*_amd64.deb' -p SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-gh attestation verify mqtt-system-agent_<version>_amd64.deb -R nivuus/mqtt
+gh attestation verify mqtt-system-agent_<version>_amd64.deb -R nivuus/mqtt \
+  --signer-workflow nivuus/.github/.github/workflows/release.yml
 dpkg -i mqtt-system-agent_<version>_amd64.deb
 ```
 
-`gh attestation verify` needs the shared workflow to attest every listed asset, not only
-`*.tar.gz` (nivuus/.github, `subject-checksums: release-assets/SHA256SUMS`).
+The shared workflow attests every asset listed in `SHA256SUMS`, the `.deb` included
+(nivuus/.github, `subject-checksums: release-assets/SHA256SUMS`; checked on 1.6.5 to 1.6.7).
+The attestation is **signed by that reusable workflow**, not by this repository's `release.yml`: its
+certificate SAN is `https://github.com/nivuus/.github/.github/workflows/release.yml@refs/heads/main`,
+while `-R nivuus/mqtt` alone also requires the signer to live in `nivuus/mqtt` and fails with
+`Error: verifying with issuer "sigstore.dev"` (`gh attestation verify --help`: "if your
+attestation was generated via a reusable workflow then that reusable workflow is the signer
+[...] you must use either the `--signer-workflow` or the `--signer-repo` flag").
+`-R nivuus/mqtt` still pins the source repository; `--signer-workflow` pins the builder.
 
 ## Packaged defaults and host settings
 
