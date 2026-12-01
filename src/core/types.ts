@@ -19,7 +19,10 @@ export interface MqttClient extends EventEmitter {
   // Promise-only, each settling exactly once: a callback beside the promise
   // reported one failure twice, and a caller that did not await the promise
   // left a rejection unhandled, on which the agent exits.
-  /** Resolves when sent; while disconnected it resolves too, queuing a retained message for the reconnection. */
+  /**
+   * Resolves when sent; while disconnected it resolves too, queuing a retained message for the reconnection.
+   * Every retained publish first emits 'retainedPublish' (topic, message), even one skipped as unchanged.
+   */
   publish(topic: string, message: string | Buffer, options?: IClientPublishOptions): Promise<this>;
   /** Resolves when the broker grants the subscription; rejects while disconnected or when refused. */
   subscribe(topic: string | string[], options?: IClientSubscribeOptions): Promise<this>;
@@ -35,8 +38,8 @@ export interface MqttClient extends EventEmitter {
   // We can override or list specific event signatures for clarity if needed,
   // but it's often cleaner to rely on EventEmitter's own typings.
   // For example, to type specific events our client emits:
-  on(event: 'connect' | 'error' | 'close' | 'offline' | 'reconnect' | 'message' | 'end', listener: (...args: any[]) => void): this;
-  emit(event: 'connect' | 'error' | 'close' | 'offline' | 'reconnect' | 'message' | 'end', ...args: any[]): boolean;
+  on(event: 'connect' | 'error' | 'close' | 'offline' | 'reconnect' | 'message' | 'end' | 'retainedPublish', listener: (...args: any[]) => void): this;
+  emit(event: 'connect' | 'error' | 'close' | 'offline' | 'reconnect' | 'message' | 'end' | 'retainedPublish', ...args: any[]): boolean;
 }
 
 /**

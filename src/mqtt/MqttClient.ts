@@ -183,6 +183,9 @@ export class MqttClient extends EventEmitter implements MqttClientInterface {
   }
 
   public async publish(topic: string, message: string | Buffer, options?: IClientPublishOptions): Promise<this> {
+    // Every retained publish, sent, queued or skipped as unchanged: what the
+    // agent declares (DisabledFeatureSweeper), whatever the transport does.
+    if (options?.retain) this.emit('retainedPublish', topic, message);
     if (!this.client || !this.connected) {
       // Queue retained messages for delivery on reconnect
       if (options?.retain) {

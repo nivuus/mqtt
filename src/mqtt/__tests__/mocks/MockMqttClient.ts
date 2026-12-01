@@ -36,6 +36,7 @@ export class MockMqttClient extends EventEmitter implements MqttClientInterface 
 
   // Like the real client: resolves while disconnected, keeping only retained messages.
   async publish(topic: string, message: string | Buffer, options?: IClientPublishOptions): Promise<this> {
+    if (options?.retain) this.emit('retainedPublish', topic, message);
     if (!this.connected) {
       if (options?.retain) this.queuedMessages.push({ topic, message, options });
       return this;
