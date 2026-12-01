@@ -116,7 +116,8 @@ npm run package:deb
 
 ```bash
 
-# 1. Download the release's .deb and check it (docs/claude/packaging.md, "Release asset")
+# 1. Download the release's .deb, check its sum AND its attestation (`--signer-workflow`, see
+#    docs/claude/packaging.md, "Release asset": `-R nivuus/mqtt` alone always fails)
 gh release download v<version> -R nivuus/mqtt -p 'mqtt-system-agent_*_amd64.deb' -p SHA256SUMS
 # 2. Install it (a local build is `npm run package:deb`, version from the tags)
 sudo dpkg -i mqtt-system-agent_<version>_amd64.deb
