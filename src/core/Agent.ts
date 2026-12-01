@@ -36,6 +36,7 @@ import { registerGuestVpnHandlers } from '../features/vpn/vpnWebSocketHandlers';
 import { registerAdminHandlers } from '../features/admin/adminWebSocketHandlers';
 import { discoveryTopic } from '../homeassistant/discovery/discoveryTopic';
 import { RetiredEntitySweeper } from '../homeassistant/discovery/retiredEntities';
+import { DisabledFeatureSweeper } from '../homeassistant/discovery/disabledFeatures';
 
 type FeatureConstructor = new (mqttClient: MqttClientInterface, featureName: string) => BaseFeature;
 
@@ -82,6 +83,7 @@ export class Agent {
   private haBirth!: HaBirthWatcher;
   // Empties the retained discovery of the entities the agent no longer declares.
   private retiredEntities!: RetiredEntitySweeper;
+  private disabledFeatures!: DisabledFeatureSweeper;
 
   constructor() {
     this.config = getConfigManager().config;
@@ -152,6 +154,7 @@ export class Agent {
     this.initializeMqttClient(); // Initialize (or mock) MQTT client
     this.haBirth = new HaBirthWatcher(this.mqttClient, () => this.restartFeatures());
     this.retiredEntities = new RetiredEntitySweeper(this.mqttClient, this.deviceInfo.identifiers[0]);
+    this.disabledFeatures = new DisabledFeatureSweeper(this.mqttClient, this.deviceInfo.identifiers[0]);
     await this.initializeWebSocketServer(); // Initialize WebSocket server for Wizard API
 
     // Setup MQTT event handlers
@@ -243,6 +246,7 @@ export class Agent {
   private async restartFeatures(): Promise<void> {
     // A full republish: unchanged retained values are sent again too.
     this.mqttClient.forgetRetained();
+    this.disabledFeatures.beginCycle();
     // Stop all features before restarting them (prevents duplicate timers/watchers on reconnect)
     logger.info('Stopping all features before (re)starting...');
     for (const feature of this.features) {
@@ -263,6 +267,13 @@ export class Agent {
       }
     }
     logger.info('All enabled features started.');
+
+    // Withdraw the retained configs of features the configuration switched
+    // off (homeassistant/discovery/disabledFeatures.ts).
+    await this.disabledFeatures.sweep({
+      knownFeatures: Object.keys(availableFeatures),
+      enabledFeatures: Object.keys(this.config.features).filter((name) => this.config.features[name]?.enabled),
+    });
   }
 
   public async stop(): Promise<void> {
