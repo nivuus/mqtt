@@ -51,6 +51,14 @@ describe('parseNetworkConfig', () => {
     });
   });
 
+  it('reads ignore_broadcast_ssid as hidden', () => {
+    const networks = parseNetworkConfig(RADIO.replace('ssid=guests', 'ssid=guests\nignore_broadcast_ssid=1'), 'f');
+    expect(networks.get('guests')!.hidden).toBe(true);
+    expect(networks.get('home')!.hidden).toBe(false);
+    const zero = parseNetworkConfig(RADIO.replace('ssid=guests', 'ssid=guests\nignore_broadcast_ssid=0'), 'f');
+    expect(zero.get('guests')!.hidden).toBe(false);
+  });
+
   it('treats PSK-SHA256 next to SAE as mixed mode', () => {
     const text = RADIO.replace('wpa_key_mgmt=WPA-PSK SAE', 'wpa_key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE');
     expect(parseNetworkConfig(text, 'f').get('home')!.securityType).toBe('WPA2/WPA3-Mixed');

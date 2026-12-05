@@ -64,6 +64,10 @@ let radio: string;
 let client: MockMqttClient;
 let feature: HostapdManager;
 
+const GUEST_DISCOVERY_TOPIC = 'homeassistant/sensor/nivuus/nivuus_hostapd_manager_guest_wifi/config';
+const discoveryPayloads = () => client.publishedMessages
+  .filter((m) => m.topic.startsWith('homeassistant/') && String(m.message) !== '')
+  .map((m) => JSON.parse(String(m.message)));
 const payloads = () => client.publishedMessages.map((m) => String(m.message));
 const leaks = (...secrets: string[]) => payloads().filter((p) => secrets.some((s) => p.includes(s)));
 const statesOn = (path: string) => client.publishedMessages.filter((m) => m.topic === TOPIC(path));
@@ -98,14 +102,41 @@ afterEach(async () => {
 });
 
 describe('HostapdManager never publishes a passphrase', () => {
-  it('publishes nothing that contains a stored passphrase, and overwrites the retained password states', () => {
-    expect(leaks(HOME_SECRET, GUEST_SECRET)).toEqual([]);
+  it('publishes the home passphrase nowhere, and the guest one only as the retained guest attributes', () => {
+    expect(leaks(HOME_SECRET)).toEqual([]);
+    const carrying = client.publishedMessages.filter((m) => String(m.message).includes(GUEST_SECRET));
+    expect(carrying.length).toBeGreaterThan(0);
+    expect(new Set(carrying.map((m) => m.topic))).toEqual(new Set([TOPIC('guest/attributes')]));
+    expect(carrying.every((m) => m.options?.retain === true)).toBe(true);
+    expect(String(carrying.pop()!.message)).toBe('{"ssid":"guests","password":"guest-secret-27","security":"WPA","hidden":false}');
+    expect(String(statesOn('guest/state').pop()!.message)).toBe('guests');
+    expect(discoveryPayloads()).toContainEqual(expect.objectContaining({
+      unique_id: 'nivuus_hostapd_manager_guest_wifi', default_entity_id: 'sensor.nivuus_guest_wifi',
+    }));
+  });
+
+  it('overwrites the retained password states of every network', () => {
     for (const id of [1, 2]) {
       const states = statesOn(`network_${id}/password/state`);
       expect(states.length).toBeGreaterThan(0);
       expect(new Set(states.map((m) => `${String(m.message)} retain=${m.options?.retain}`))).toEqual(new Set(['{"value":""} retain=true']));
     }
     expect(String(statesOn('network_1/name/state').pop()!.message)).toBe('{"value":"home"}');
+  });
+
+  it('adding a second guest SSID withdraws the guest entity and clears its retained data', async () => {
+    await send('new_ssid_input/set', 'party');
+    await send('new_password_input/set', 'party-secret-91');
+    await send('new_security_select/set', 'WPA2-PSK');
+    await send('new_bridge_select/set', 'publicBridge');
+    await send('command/add_hotspot', 'ADD_HOTSPOT');
+    const discovery = client.publishedMessages.filter((m) => m.topic === GUEST_DISCOVERY_TOPIC);
+    expect(discovery.length).toBeGreaterThan(0);
+    for (const last of [discovery.pop()!, statesOn('guest/attributes').pop()!, statesOn('guest/state').pop()!]) {
+      expect(String(last.message)).toBe('');
+      expect(last.options?.retain).toBe(true);
+    }
+    expect(leaks('party-secret-91')).toEqual([]);
   });
 
   it('does not echo a passphrase typed for an existing network, and applies it', async () => {

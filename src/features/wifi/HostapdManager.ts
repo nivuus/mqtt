@@ -20,7 +20,9 @@ import {
 import { ApplyMode, ApplyResult, readHostapdConfig, writeHostapdConfig, applyToHostapd } from './hostapdService';
 import { SerialQueue } from '../vpn/serialQueue';
 import { NetworkChanges, NewNetworkRequest, WifiAction, WifiFailure, WifiResult } from './wifiChanges';
-import { EntitySpec, globalEntities, networkEntities, bandsLabel } from './hostapdEntities';
+import { EntitySpec, globalEntities, networkEntities, guestEntity, bandsLabel } from './hostapdEntities';
+import { guestJoinInfo } from './guestJoin';
+import { GUEST_BRIDGE } from '../network/lanBridges';
 
 interface HostapdManagerFeatureConfig extends FeatureConfig {
   config_paths?: string[];
@@ -42,6 +44,8 @@ export class HostapdManager extends BaseFeature {
   private networkIdCounter = 0;
   private ssidToId: Map<string, number> = new Map();
   private discovered: Set<string> = new Set();
+  /** What the guest entity last showed: 'published', or why it was withdrawn; unset before the first look. */
+  private guestStatus?: 'published' | 'none' | 'ambiguous';
   private readonly changes = new SerialQueue();
 
   constructor(mqttClient: MqttClient, featureName: string = 'hostapd_manager') {
@@ -256,6 +260,7 @@ export class HostapdManager extends BaseFeature {
           existing.configFiles.push(...network.configFiles.filter((f) => !existing.configFiles.includes(f)));
           existing.bssInterfaces = [...(existing.bssInterfaces ?? []), ...(network.bssInterfaces ?? [])];
           existing.isPrimary = existing.isPrimary || network.isPrimary;
+          existing.hidden = existing.hidden || network.hidden;
         });
       } catch (error: any) {
         logger.error(`Error reading hostapd config ${path}: ${error.message}`);
@@ -314,6 +319,35 @@ export class HostapdManager extends BaseFeature {
       await state('security', network.securityType);
       await state('status', `Active (${bandsLabel(network.configFiles)})`);
     }
+    await this.publishGuestJoin();
+  }
+
+  /**
+   * The guest network's join data, for the wall tablets' QR code. It is the only passphrase
+   * ever published: the guests' own, which the home shows to whoever visits. Without exactly
+   * one guest network the entity is withdrawn and its retained values cleared.
+   */
+  private async publishGuestJoin(): Promise<void> {
+    const result = guestJoinInfo(this.networks.values(), GUEST_BRIDGE);
+    const status = result.ok ? 'published' : result.reason;
+    if (result.ok) {
+      if (this.guestStatus !== 'published') {
+        await this.publishSpecs([guestEntity(this.featureName, (path) => this.prefixTopic(path))]);
+      }
+      await this.publishState(`${this.featureName}/guest/state`, result.join.ssid, true);
+      await this.publishAttributes(`${this.featureName}/guest/attributes`, result.join, true);
+    } else {
+      await this.removeEntityDiscovery('sensor', 'guest_wifi');
+      // An empty retained payload deletes the retained message.
+      await this.publishState(`${this.featureName}/guest/state`, '', true);
+      await this.publishState(`${this.featureName}/guest/attributes`, '', true);
+      if (this.guestStatus !== status) {
+        logger.warn(result.reason === 'none'
+          ? `No Wi-Fi network on bridge ${GUEST_BRIDGE}: the guest join entity is withdrawn`
+          : `Several different Wi-Fi networks on bridge ${GUEST_BRIDGE}: the guest join entity is withdrawn`);
+      }
+    }
+    this.guestStatus = status;
   }
 
   private getNetworkId(ssid: string): number {

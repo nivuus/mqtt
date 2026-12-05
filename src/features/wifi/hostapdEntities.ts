@@ -73,3 +73,11 @@ export function bandsLabel(configFiles: string[]): string {
   if (configFiles.length > 1) return '2.4+5GHz';
   return configFiles[0]?.includes('5Ghz') ? '5GHz' : '2.4GHz';
 }
+
+/** The guest network's join data: SSID as state, everything a QR code needs as attributes. */
+export function guestEntity(feature: string, topic: Topic): EntitySpec {
+  const t = (path: string) => topic(`${feature}/${path}`);
+  return { component: 'sensor', objectId: 'guest_wifi', payload: {
+    name: 'Network WiFi Guest', state_topic: t('guest/state'), json_attributes_topic: t('guest/attributes'),
+    icon: 'mdi:wifi-star', default_entity_id: 'sensor.nivuus_guest_wifi' } };
+}

@@ -140,7 +140,10 @@ describe('admin.wifi_update', () => {
     expect(answer).toEqual({ ok: true, action: 'update', ssid: 'guests', applied: 'reload' });
     expect(radio).toContain('\nssid=visitors\n');
     expect(radio).toContain(`\nwpa_passphrase=${GUEST_SECRET}\n`);
-    expect(everythingSent(answer)).not.toContain(GUEST_SECRET);
+    expect(JSON.stringify(answer)).not.toContain(GUEST_SECRET);
+    // The guests' own passphrase is published for the wall tablets, on the guest attributes alone.
+    const carrying = client.publishedMessages.filter((m) => String(m.message).includes(GUEST_SECRET));
+    expect(new Set(carrying.map((m) => m.topic))).toEqual(new Set([TOPIC('guest/attributes')]));
   });
 
   it('changes the passphrase alone, and an empty one keeps the stored passphrase', async () => {

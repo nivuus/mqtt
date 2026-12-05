@@ -16,6 +16,7 @@ export interface NetworkConfig {
   isPrimary: boolean; // the radio's first BSS, which cannot be deleted
   bssInterfaces?: string[];
   bridge?: string;
+  hidden: boolean; // ignore_broadcast_ssid is set: the SSID is not broadcast
 }
 
 export interface NewBss {
@@ -84,15 +85,18 @@ export function parseNetworkConfig(content: string, filePath: string): Map<strin
     const securityType: SecurityType = !wpa || wpa === '0' ? 'Open' : securityTypeFromKeyMgmt(keyMgmt ?? 'WPA-PSK');
     const password = sectionValue(lines, section, 'wpa_passphrase') ?? sectionValue(lines, section, 'sae_password') ?? '';
     const bridge = sectionValue(lines, section, 'bridge');
+    const hiddenValue = sectionValue(lines, section, 'ignore_broadcast_ssid');
+    const hidden = hiddenValue !== undefined && hiddenValue !== '0';
     const existing = networks.get(ssid);
     if (existing) {
       if (bss) existing.bssInterfaces = [...(existing.bssInterfaces ?? []), bss];
       if (bridge) existing.bridge = bridge;
+      existing.hidden = existing.hidden || hidden;
       continue;
     }
     networks.set(ssid, {
       ssid, password, securityType, configFiles: [filePath], isPrimary: section.primary,
-      bssInterfaces: bss ? [bss] : undefined, bridge,
+      bssInterfaces: bss ? [bss] : undefined, bridge, hidden,
     });
   }
   return networks;
