@@ -3,10 +3,11 @@
 import { parseNetworkConfig } from '../hostapdConfigText';
 import { RadioFile, bandsOf, planNetworkUpdate } from '../networkUpdate';
 
+// As on the server: every BSS names its BSSID, and the radios' addresses end in an odd byte.
 const radio = (iface: string, mode: string) => [
-  `interface=${iface}0`, `hw_mode=${mode}`, 'ssid=home', 'bridge=localBridge',
+  `interface=${iface}0`, `hw_mode=${mode}`, 'ssid=home', `bssid=8e:49:e2:71:27:${mode === 'a' ? 'd9' : 'b9'}`, 'bridge=localBridge',
   'wpa=2', 'wpa_key_mgmt=WPA-PSK', 'wpa_passphrase=home-secret-1',
-  `bss=${iface}1`, 'ssid=guests', 'bridge=publicBridge', 'ap_isolate=1',
+  `bss=${iface}1`, `bssid=8e:49:e2:71:27:${mode === 'a' ? 'da' : 'ba'}`, 'ssid=guests', 'bridge=publicBridge', 'ap_isolate=1',
   'wpa=2', 'wpa_key_mgmt=WPA-PSK', 'wpa_passphrase=guest-secret', '',
 ].join('\n');
 // As on the server, the 2.4 GHz guest section steers clients seen on the 5 GHz guest BSS.
@@ -53,6 +54,17 @@ describe('planning a change to one network', () => {
     const back = networks(after(new Map([...off.contents, ...on.contents])));
     expect(back.get('guests')).toMatchObject({ isolated: true, password: 'guest-secret', bridge: 'publicBridge' });
     expect(back.get('guests')!.configFiles.sort()).toEqual(['/2.4', '/5']);
+  });
+
+  it('gives the BSS it adds the next BSSID of that radio, never one copied from the other', () => {
+    const off5 = planNetworkUpdate(FILES, networks(FILES).get('guests')!, { bands: ['2.4'] }, taken);
+    if (!off5.ok) throw new Error(off5.failed);
+    const without = after(off5.contents);
+    const back = planNetworkUpdate(without, networks(without).get('guests')!, { bands: ['2.4', '5'] }, taken);
+    if (!back.ok) throw new Error(back.failed);
+    const five = back.contents.get('/5')!;
+    // hostapd 2.10 would refuse a BSS without bssid= on a radio whose address ends in d9.
+    expect(five.match(/^bssid=.*$/gm)).toEqual(['bssid=8e:49:e2:71:27:d9', 'bssid=8e:49:e2:71:27:da']);
   });
 
   it('never copies band steering, and drops the steering to a BSS it removes', () => {

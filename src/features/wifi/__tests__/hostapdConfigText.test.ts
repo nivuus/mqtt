@@ -1,6 +1,7 @@
 // src/features/wifi/__tests__/hostapdConfigText.test.ts
 
-import { parseBssConfigs, addBss, listBridges, parseNetworkConfig, removeNetwork, updateNetwork } from '../hostapdConfigText';
+import {
+  nextBssid, parseBssConfigs, addBss, listBridges, parseNetworkConfig, removeNetwork, updateNetwork } from '../hostapdConfigText';
 
 // Shape of /etc/hostapd/2.4Ghz.conf on the server (2026-11-09), secrets replaced.
 const RADIO = [
@@ -81,7 +82,7 @@ describe('addBss', () => {
     const { content, ifname } = addBss(RADIO, { ssid: 'party', password: 'party-secret', securityType: 'WPA2-PSK', bridge: 'publicBridge' });
     expect(ifname).toBe('wlp11s2');
     const added = lines(content).slice(lines(content).indexOf('bss=wlp11s2'));
-    expect(added).toEqual(expect.arrayContaining(['ssid=party', 'bridge=publicBridge', 'wpa_passphrase=party-secret']));
+    expect(added).toEqual(expect.arrayContaining(['bssid=8e:49:e2:71:27:bb', 'ssid=party', 'bridge=publicBridge', 'wpa_passphrase=party-secret']));
     expect(added).not.toContain('bridge=localBridge');
   });
 
@@ -146,5 +147,16 @@ describe('removeNetwork', () => {
 
   it('refuses to remove the radio main network', () => {
     expect(() => removeNetwork(RADIO, 'home')).toThrow(/main network/);
+  });
+});
+
+describe('nextBssid', () => {
+  it('is one above the highest BSSID of the file, carrying into the next byte', () => {
+    expect(nextBssid(['bssid=8e:49:e2:71:27:b9', 'bss=x', 'bssid=8e:49:e2:71:27:ba'])).toBe('8e:49:e2:71:27:bb');
+    expect(nextBssid(['bssid=8e:49:e2:71:27:ff'])).toBe('8e:49:e2:71:28:00');
+  });
+
+  it('refuses a file that names no BSSID rather than letting hostapd pick one it would reject', () => {
+    expect(() => nextBssid(['interface=wlp10s0', 'ssid=home'])).toThrow(/No bssid=/);
   });
 });

@@ -80,7 +80,8 @@ describe('carrying a network on another radio', () => {
   it('adds it as the radio next BSS, read back the same', () => {
     const without = TWO.substring(0, TWO.indexOf('bss=wlp11s1'));
     const out = appendNetwork(without, networkSection(FIVE, 'guests'));
-    expect(out).toContain('\nbss=wlp11s1\nssid=guests\n');
+    // Numbered after the radio's own BSSID (02:…:01), never copied from the other radio.
+    expect(out).toContain('\nbss=wlp11s1\nbssid=02:00:00:00:00:02\nssid=guests\n');
     const n = parseNetworkConfig(out, 'f').get('guests')!;
     expect(n).toMatchObject({ bridge: 'publicBridge', isolated: true, securityType: 'WPA2-PSK', password: 'guest-secret' });
   });

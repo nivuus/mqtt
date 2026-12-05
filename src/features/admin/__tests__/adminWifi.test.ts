@@ -27,9 +27,9 @@ const HOME_SECRET = 'home-secret-83';
 const GUEST_SECRET = 'guest-secret-27';
 const RADIO = [
   'interface=wlp11s0', 'driver=nl80211', 'hw_mode=g', 'channel=6',
-  'ssid=home', 'bridge=localBridge', 'auth_algs=1', 'wpa=2', 'wpa_key_mgmt=WPA-PSK', 'rsn_pairwise=CCMP',
+  'ssid=home', 'bssid=8e:49:e2:71:27:b9', 'bridge=localBridge', 'auth_algs=1', 'wpa=2', 'wpa_key_mgmt=WPA-PSK', 'rsn_pairwise=CCMP',
   `wpa_passphrase=${HOME_SECRET}`,
-  'bss=wlp11s1', 'ssid=guests', 'bridge=publicBridge', 'ap_isolate=1', 'auth_algs=1', 'wpa=2',
+  'bss=wlp11s1', 'bssid=8e:49:e2:71:27:ba', 'ssid=guests', 'bridge=publicBridge', 'ap_isolate=1', 'auth_algs=1', 'wpa=2',
   'wpa_key_mgmt=WPA-PSK', 'rsn_pairwise=CCMP', `wpa_passphrase=${GUEST_SECRET}`,
   '',
 ].join('\n');

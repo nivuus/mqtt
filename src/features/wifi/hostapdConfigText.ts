@@ -166,12 +166,34 @@ export function addBss(content: string, network: NewBss): { content: string; ifn
   const section = [
     '',
     `bss=${ifname}`,
+    `bssid=${nextBssid(lines)}`,
     `ssid=${network.ssid}`,
     `bridge=${network.bridge}`,
     ...policy.map(([key, value]) => `${key}=${value}`),
     ...Object.entries(security).map(([key, value]) => `${key}=${value}`),
   ];
   return { content: [...lines, ...section].join('\n') + '\n', ifname };
+}
+
+/**
+ * The BSSID of a new BSS on this radio: one above the highest `bssid=` of the file.
+ *
+ * Written explicitly because hostapd 2.10 cannot pick one here: for a BSS without
+ * `bssid=`, hostapd_validate_bssid_configuration (src/ap/hostapd.c) requires the radio's
+ * own address to be the first of an aligned block ("addr AND mask == addr"), and this
+ * host's radios end in an odd byte (…:d9, …:b9). hostapd would refuse to start, taking
+ * both radios down. With every BSSID given, that check does not apply.
+ */
+export function nextBssid(lines: string[]): string {
+  const taken = lines
+    .filter((line) => keyOf(line) === 'bssid')
+    .map((line) => line.substring(line.indexOf('=') + 1).trim().toLowerCase())
+    .filter((mac) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac))
+    .map((mac) => BigInt(`0x${mac.replace(/:/g, '')}`));
+  if (taken.length === 0) throw new Error('No bssid= line: cannot number a new BSS on this radio');
+  const next = taken.reduce((a, b) => (b > a ? b : a)) + 1n;
+  if (next > 0xffffffffffffn) throw new Error('No BSSID left above the highest one of this radio');
+  return next.toString(16).padStart(12, '0').match(/../g)!.join(':');
 }
 
 /** The interface name of a new BSS on this radio: the radio's own name with the next free number. */

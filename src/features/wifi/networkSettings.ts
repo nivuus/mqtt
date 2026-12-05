@@ -11,7 +11,7 @@
 // its clients needs no restart. Adding or removing a BSS creates or deletes a virtual
 // interface: that needs a restart.
 
-import { keyOf, nextBssName, sections, sectionOfSsid, sectionValue } from './hostapdConfigText';
+import { keyOf, nextBssName, nextBssid, sections, sectionOfSsid, sectionValue } from './hostapdConfigText';
 
 export type Band = '2.4' | '5';
 export const BANDS: readonly Band[] = ['2.4', '5'];
@@ -64,7 +64,7 @@ export function setNetworkFlags(content: string, ssid: string, flags: NetworkFla
 
 /**
  * The keys of a BSS section that belong to the radio or to that one interface: never
- * copied when the network is added to another radio. hostapd picks a free BSSID itself.
+ * copied when the network is added to another radio, which numbers its own (nextBssid).
  * `no_probe_resp_if_seen_on` names an interface of the OTHER radio (band steering, set on
  * the 2.4 GHz sections only): copied, it would point a radio at itself.
  */
@@ -99,5 +99,5 @@ export function networkSection(content: string, ssid: string): string[] {
 /** Appends `settings` (from networkSection) as a new BSS of this radio. */
 export function appendNetwork(content: string, settings: string[]): string {
   const lines = content.replace(/\n+$/, '').split('\n');
-  return [...lines, '', `bss=${nextBssName(lines)}`, ...settings].join('\n') + '\n';
+  return [...lines, '', `bss=${nextBssName(lines)}`, `bssid=${nextBssid(lines)}`, ...settings].join('\n') + '\n';
 }
