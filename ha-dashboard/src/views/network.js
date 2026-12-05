@@ -60,7 +60,9 @@ function interfaces(m, t, routed, offers) {
       cells: {
         name: { text: name(i) },
         subnet: b ? { entity: b.info } : { text: '—' },
-        zone: editable ? zoneChoice(i, t) : (i.zoneSelect ? { entity: i.zoneSelect } : { text: '—' }),
+        // The agent never moves an uplink (firewallChanges.ts): its zone is shown, not offered.
+        zone: editable && !uplinks.has(i.name) && i.name !== m.pppoe.iface ? zoneChoice(i, t)
+          : (i.zoneSelect ? { entity: i.zoneSelect } : { text: '—' }),
         devices: b ? { entity: b.count, numeric: true } : { text: '' },
         down: tr.down ? { entity: tr.down, numeric: true } : { text: '' },
         up: tr.up ? { entity: tr.up, numeric: true } : { text: '' },

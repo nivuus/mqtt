@@ -124,8 +124,11 @@ test('each zone with rules or interfaces gets an editor, and each interface one 
   assert.ok(inTable.includes('localBridge'));
   assert.deepEqual(inTable.filter((i) => inForm.includes(i)), []);
   const all = buildModel(entries, host.states).firewall.interfaces.map((i) => i.name);
-  assert.deepEqual([...inTable, ...inForm].sort(), [...all].sort());
+  const shown = nodes.filter((n) => n?.cells?.zone?.entity).length;
+  assert.equal(inTable.length + inForm.length + shown, all.length);
   for (const n of nodes.filter((x) => x?.select)) assert.ok(n.select.tap_action.confirmation?.text, 'a zone choice asks first');
+  const m = buildModel(entries, host.states);
+  for (const up of [...m.wan.map((i) => i.name), m.pppoe.iface]) assert.ok(!inTable.includes(up), `${up} never offers a move`);
 });
 
 test('the overview shows the all-clear note only when no check fails', () => {
