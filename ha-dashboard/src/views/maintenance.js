@@ -21,15 +21,15 @@ export function maintenance(m, t, backups) {
  * Debian, the list of packages).
  */
 export function updatesTable(u, t) {
-  const install = (entity, name) => [{
+  const install = (entity, confirm) => [{
     label: t('action.install'), icon: 'mdi:download',
     when: { entity, states: ['on'] },
     tap_action: {
       action: 'perform-action', perform_action: 'update.install', target: { entity_id: entity },
-      confirmation: { text: t('confirm.containerUpdate', { name }) },
+      confirmation: { text: confirm },
     },
   }];
-  const line = (entity, name, versions = true) => ({
+  const line = (entity, name, confirm, versions = true) => ({
     entity,
     fold: { entity, states: ['off'] },
     cells: {
@@ -38,12 +38,12 @@ export function updatesTable(u, t) {
       installed: versions ? { entity, kind: 'attribute', attribute: 'installed_version', muted: true } : { text: '' },
       latest: { entity, kind: 'attribute', attribute: 'latest_version', muted: true },
     },
-    actions: install(entity, name),
+    actions: install(entity, confirm),
   });
   const rows = [
     // The agent reports "Installed" / "174 packages" as the versions of the Debian row.
-    u.apt && line(u.apt, t('name.apt'), false),
-    ...u.containers.map((c) => line(c.entity, c.title)),
+    u.apt && line(u.apt, t('name.apt'), t('confirm.aptUpgrade'), false),
+    ...u.containers.map((c) => line(c.entity, c.title, t('confirm.containerUpdate', { name: c.title }))),
   ];
   return table(t('section.updates'), 'mdi:update', [
     { key: 'name', label: t('col.name'), sortable: true },

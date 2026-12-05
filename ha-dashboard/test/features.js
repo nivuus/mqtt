@@ -18,9 +18,14 @@ const CARD_ACTIONS = {
   'custom:nivuus-devices-card': ['reserve_address', 'release_address'],
 };
 
+// An entity named only in a condition decides what shows; it is not itself shown.
+const CONDITIONS = new Set(['conditions', 'visibility', 'when', 'fold']);
+
 function* walk(node) {
   yield node;
-  if (node && typeof node === 'object') for (const v of Object.values(node)) yield* walk(v);
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) if (!CONDITIONS.has(k)) yield* walk(v);
+  }
 }
 
 export function features() {

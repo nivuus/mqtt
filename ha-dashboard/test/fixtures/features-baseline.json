@@ -1,7 +1,6 @@
 {
  "entities": [
   "binary_sensor.linux_system_agent_linux_system_agent_pppoe_config_status",
-  "binary_sensor.linux_system_agent_linux_system_agent_system_updates_available",
   "binary_sensor.nivuus_network_firewall_docker_masquerade_sensor",
   "binary_sensor.nivuus_network_firewall_drop_masquerade_sensor",
   "binary_sensor.nivuus_network_firewall_external_masquerade_sensor",

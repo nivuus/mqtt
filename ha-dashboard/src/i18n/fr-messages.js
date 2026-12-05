@@ -8,6 +8,7 @@ export default {
   'action.remove': 'Retirer',
   'action.run': 'Lancer',
   'action.save': 'Enregistrer',
+  'confirm.aptUpgrade': 'Installer les mises à jour des paquets Debian ? Le serveur fait une mise à niveau complète ; des services peuvent redémarrer, Docker compris si ses paquets en font partie.',
   'confirm.containerUpdate': 'Mettre à jour {name} ? Le conteneur redémarre sur sa nouvelle image.',
   'help.pppoeShort': 'Secours : coupé si le DHCP marche',
   'action.restartShort': 'Redémarrer',

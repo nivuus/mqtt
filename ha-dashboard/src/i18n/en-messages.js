@@ -8,6 +8,7 @@ export default {
   'action.remove': 'Remove',
   'action.run': 'Run',
   'action.save': 'Save',
+  'confirm.aptUpgrade': 'Install the Debian package updates? The server runs a full upgrade; services may restart, Docker included when its packages are part of it.',
   'confirm.containerUpdate': 'Update {name}? The container restarts on its new image.',
   'help.pppoeShort': 'Fallback: down while DHCP works',
   'action.restartShort': 'Restart',

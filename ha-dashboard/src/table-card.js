@@ -14,7 +14,6 @@
 //         `tones` maps a state to a dot colour ('ok' | 'warn' | 'bad') where the default reading is wrong;
 //         `levels` ({ warn, bad }) colours a numeric state by threshold;
 //         `tonePrefixes` does the same for states that start with a key ("Active (2.4+5GHz)").
-//   Cell kind 'time' shows a timestamp state as a relative time ("3 h ago").
 //   empty                  text shown when there is no row
 //   fold: { label }        rows whose `fold` ({ entity, states }) matches the live state are
 //                          hidden behind one line; `label` reads `{n}`, the number hidden
@@ -67,7 +66,6 @@ function defineCard() {
       const s = this._hass.states[cell.entity];
       if (!s) return '—';
       if (cell.kind === 'since') return relative(s.last_changed, this._hass.locale?.language);
-      if (cell.kind === 'time') return relative(s.state, this._hass.locale?.language) || this._hass.formatEntityState(s);
       if (cell.kind === 'attribute') {
         const value = s.attributes[cell.attribute];
         if (value === undefined || value === null) return '—';
@@ -81,7 +79,6 @@ function defineCard() {
     _sortValue(row, key) {
       const cell = row.cells[key];
       if (!cell) return '';
-      if (cell.entity && cell.kind === 'time') return Date.parse(this._hass.states[cell.entity]?.state) || 0;
       if (cell.entity && cell.kind !== 'since') {
         const n = Number(this._hass.states[cell.entity]?.state);
         if (Number.isFinite(n)) return n;

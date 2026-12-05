@@ -24,6 +24,8 @@ const TAG = 'nivuus-devices-card';
 const STYLE = `${TABLE_STYLE}${EDIT_STYLE}
   td code { font-family: var(--ha-font-family-code, monospace); font-size: var(--ha-font-size-s, 12px); }
   td.actions { white-space: nowrap; text-align: end; padding: 4px 8px; }
+  /* On a narrow screen the table scrolls sideways; the actions stay in view at its end. */
+  td.actions, th.actions { position: sticky; inset-inline-end: 0; background: var(--ha-card-background, var(--card-background-color, #fff)); }
   tr.away td:not(.actions) { color: var(--secondary-text-color); }
   tr.editing td, tr.confirm td { background: var(--secondary-background-color); }
   tr.confirm td { background: color-mix(in srgb, var(--error-color, #db4437) 8%, transparent); }
@@ -76,7 +78,7 @@ function defineCard() {
       } else {
         const table = el('table');
         const head = table.createTHead().insertRow();
-        for (const label of this._columns()) head.append(el('th', { textContent: label }));
+        for (const label of this._columns()) head.append(el('th', { textContent: label, className: label ? '' : 'actions' }));
         const body = table.createTBody();
         for (const r of rows) body.append(this._row(r));
         card.append(el('div', { className: 'scroll' }, table));
