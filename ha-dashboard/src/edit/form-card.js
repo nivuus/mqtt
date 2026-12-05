@@ -12,8 +12,13 @@
 // Config:
 //   title, icon
 //   mode: 'edit' (Save enabled once a field changed) | 'add' (enabled once required fields are filled)
-//   fields: [{ entity, label, key, required?, optionLabels?, always?, omitEmpty?, service? }]
+//   fields: [{ entity, label, key, required?, optionLabels?, always?, omitEmpty?, service?, attribute?, choices? }]
 //           text.* -> input (password masked), select.* -> select; `key` names the value in the action's data;
+//           `attribute` + `choices: [{ key, label, value }]`: a select read from an attribute of a read-only
+//           entity; the choice whose value equals the attribute is current, and its `value` is sent;
+//           the field is shown only while the attribute is published; a choice's `is` is what the
+//           attribute holds for it when that is not its `value`; `spread: true` merges the value (an object)
+//           into the action's data instead of putting it under `key`;
 //           `service: { name, data }` gives a field its own action (one call per changed field)
 //   submit: { service?, data?, dataFrom?, label, icon?, confirm?, done }   see plannedCalls(); `done`: i18n key of the success text
 //   remove?: { service, data?, dataFrom?, label, confirm, done }           destructive action, always confirmed
@@ -21,12 +26,12 @@
 //   status?: entity                               the agent's last-action sensor, shown after an `extra` press
 //   info?: [{ entity, label }]                    read-only lines above the fields (live states)
 //   hint?: text                                   one line under the title
-//   collapsed?: { summary: [entity | text], open } the form starts closed: the title line carries a
+//   collapsed?: { summary: [entity | {text} | {entity, attribute, when, text}], open } the form starts closed: the title line carries a
 //                                                 summary and a button `open` that shows the fields
 
 import { el, button, field, select, STYLE } from './dom.js';
 import { makeTranslator, languageOf } from '../i18n/index.js';
-import { actionData, callAdmin, errorText, isAdmin, plannedCalls } from './admin-service.js';
+import { actionData, callAdmin, choiceOf, errorText, fieldId, isAdmin, plannedCalls } from './admin-service.js';
 
 export const FORM_CARD_TYPE = 'custom:nivuus-form-card';
 const TAG = 'nivuus-form-card';
@@ -57,11 +62,12 @@ function defineCard() {
       if (!this._built) return this._render();
       // Fields the person has not touched follow the system; touched ones keep their text.
       for (const f of this._config.fields) {
-        if (this._dirty.has(f.entity)) continue;
-        const input = this._inputs[f.entity];
-        const value = this._stateValue(f.entity);
+        const id = fieldId(f);
+        if (this._dirty.has(id)) continue;
+        const input = this._inputs[id];
+        const value = this._fieldValue(f);
         if (input && input.value !== value) input.value = value;
-        this._values[f.entity] = value;
+        this._values[id] = value;
       }
       this._refreshInfo();
       this._refreshStatus();
@@ -70,6 +76,18 @@ function defineCard() {
 
     getCardSize() { return 2 + this._config.fields.length; }
     getGridOptions() { return { columns: 'full', rows: 'auto' }; }
+
+    /** A field's current value: a choice's key for an attribute field, else the entity's state. */
+    _fieldValue(f) {
+      if (f.choices) return choiceOf(f, this._hass.states[f.entity]?.attributes);
+      return this._stateValue(f.entity);
+    }
+
+    /** Shown when its entity exists and, for an attribute field, when the agent publishes it. */
+    _present(f) {
+      const s = this._hass.states[f.entity];
+      return Boolean(s && (!f.attribute || s.attributes[f.attribute] !== undefined));
+    }
 
     _stateValue(entity) {
       const s = this._hass.states[entity]?.state;
@@ -102,8 +120,8 @@ function defineCard() {
       }
       const grid = el('div', { className: 'fields' });
       for (const f of fields) {
-        if (!this._hass.states[f.entity]) continue;
-        if (!(f.entity in this._values)) this._values[f.entity] = this._stateValue(f.entity);
+        if (!this._present(f)) continue;
+        if (!(fieldId(f) in this._values)) this._values[fieldId(f)] = this._fieldValue(f);
         grid.append(field(f.label, this._control(f)));
       }
       card.append(el('div', { className: 'body' }, grid));
@@ -120,34 +138,39 @@ function defineCard() {
 
     _control(f) {
       const s = this._hass.states[f.entity];
-      const value = this._values[f.entity];
+      const id = fieldId(f);
+      const value = this._values[id];
       let control;
-      if (f.entity.startsWith('select.')) {
+      if (f.choices) {
+        control = select(f.choices.map((c) => ({ value: c.key, label: c.label })), value);
+        control.addEventListener('change', () => this._edit(f, control.value));
+      } else if (f.entity.startsWith('select.')) {
         control = select((s.attributes.options ?? []).map((o) => ({ value: o, label: f.optionLabels?.[o] ?? this._hass.formatEntityState?.(s, o) ?? o })), value);
-        control.addEventListener('change', () => this._edit(f.entity, control.value));
+        control.addEventListener('change', () => this._edit(f, control.value));
       } else {
         const a = s.attributes;
         control = el('input', { type: a.mode === 'password' ? 'password' : 'text', value, required: !!f.required, spellcheck: false, placeholder: ' ',
           ...(a.max && { maxLength: a.max }), ...(a.pattern && { pattern: a.pattern }), autocomplete: 'off' });
-        control.addEventListener('input', () => this._edit(f.entity, control.value));
+        control.addEventListener('input', () => this._edit(f, control.value));
         if (a.mode === 'password') {
           const t = this._t;
           const toggle = button('', () => {
             control.type = control.type === 'password' ? 'text' : 'password';
             toggle.querySelector('ha-icon').icon = control.type === 'password' ? 'mdi:eye' : 'mdi:eye-off';
           }, { kind: 'iconic', iconName: 'mdi:eye', title: t('form.reveal') });
-          this._inputs[f.entity] = control;
+          this._inputs[id] = control;
           return el('div', { className: 'secret' }, [control, toggle]);
         }
       }
-      this._inputs[f.entity] = control;
+      this._inputs[id] = control;
       return control;
     }
 
-    _edit(entity, value) {
-      this._values[entity] = value;
-      if (value === this._stateValue(entity)) this._dirty.delete(entity);
-      else this._dirty.add(entity);
+    _edit(f, value) {
+      const id = fieldId(f);
+      this._values[id] = value;
+      if (value === this._fieldValue(f)) this._dirty.delete(id);
+      else this._dirty.add(id);
       this._outcome = null;
       this._refreshStatus();
       this._refreshButtons();
@@ -181,7 +204,7 @@ function defineCard() {
     _ready() {
       const { mode = 'edit', fields } = this._config;
       const valid = Object.values(this._inputs).every((i) => i.checkValidity?.() !== false);
-      if (mode === 'add') return valid && fields.every((f) => !f.required || this._values[f.entity]);
+      if (mode === 'add') return valid && fields.every((f) => !f.required || this._values[fieldId(f)]);
       return valid && this._dirty.size > 0;
     }
 
@@ -201,7 +224,7 @@ function defineCard() {
 
     _reset() {
       this._dirty.clear();
-      for (const f of this._config.fields) this._values[f.entity] = this._stateValue(f.entity);
+      for (const f of this._config.fields) this._values[fieldId(f)] = this._fieldValue(f);
       this._outcome = null;
       // Cancel on a form that starts closed closes it again.
       this._open = false;
@@ -219,7 +242,12 @@ function defineCard() {
         .map((i) => el('div', { className: 'line' }, [el('span', { textContent: i.label }), el('span', { className: 'value', textContent: text(i.entity) })])));
       if (this._summary) {
         this._summary.textContent = this._config.collapsed.summary
-          .map((x) => (typeof x === 'string' && this._hass.states[x] ? text(x) : x?.text ?? '')).filter(Boolean).join(' · ');
+          .map((x) => {
+            if (typeof x === 'string') return this._hass.states[x] ? text(x) : '';
+            // { entity, attribute, when, text }: the text while the attribute holds `when`.
+            if (x?.attribute) return this._hass.states[x.entity]?.attributes[x.attribute] === x.when ? x.text : '';
+            return x?.text ?? '';
+          }).filter(Boolean).join(' · ');
       }
     }
 
@@ -237,14 +265,14 @@ function defineCard() {
           await this._hass.callService('button', 'press', { entity_id: action.entity });
           this._outcome = { kind: 'pending', text: t('form.sent') };
         } else {
-          const present = { ...this._config, fields: this._config.fields.filter((f) => this._hass.states[f.entity]) };
+          const present = { ...this._config, fields: this._config.fields.filter((f) => this._present(f)) };
           const calls = action.submit
             ? plannedCalls(present, this._values, this._dirty, stateOf)
             : [{ service: action.service, data: actionData(action, stateOf) }];
           let result = {};
           for (const call of calls) result = await callAdmin(this._hass, call.service, call.data);
           this._dirty.clear();
-          for (const f of this._config.fields) this._values[f.entity] = this._stateValue(f.entity);
+          for (const f of this._config.fields) this._values[fieldId(f)] = this._fieldValue(f);
           this._outcome = { kind: 'ok', text: t(doneKey(action.done, result)) };
         }
       } catch (err) {

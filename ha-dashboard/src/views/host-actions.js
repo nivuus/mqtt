@@ -13,8 +13,16 @@ import { DOMAIN } from '../edit/admin-service.js';
 import { adminAction, adminRow, adminTap, row } from '../cards.js';
 
 /** Whether `service` of nivuus_wizard is loaded; true when the services are not known. */
+/**
+ * Whether the integration offers an action, and with `field`, whether that action declares
+ * the field: an older integration refuses a field it does not know, so none is shown.
+ */
 export function offeredBy(hass) {
-  return (service) => !hass?.services || Boolean(hass.services[DOMAIN]?.[service]);
+  return (service, field) => {
+    if (!hass?.services) return true;
+    const s = hass.services[DOMAIN]?.[service];
+    return Boolean(s && (!field || s.fields?.[field]));
+  };
 }
 
 const restartTap = (s, t) => adminTap('restart_service', { service: s.name },
