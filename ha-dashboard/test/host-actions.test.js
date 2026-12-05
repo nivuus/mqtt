@@ -13,7 +13,7 @@ import { VIEWS, buildView } from '../src/views/index.js';
 
 const host = JSON.parse(readFileSync(new URL('./fixtures/host.json', import.meta.url)));
 const entries = selectAgentEntries(host.entries);
-const HOST_ACTIONS = ['control_vm', 'reload_wifi', 'restart_service', 'set_guest_vpn', 'test_ups_battery'];
+const HOST_ACTIONS = ['control_vm', 'reload_wifi', 'restart_service', 'set_guest_vpn', 'set_interface_zone', 'test_ups_battery'];
 
 const ctx = (hass = {}) => ({
   m: buildModel(entries, host.states),

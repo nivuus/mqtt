@@ -21,7 +21,6 @@ export default {
   'view.performance': 'Performances',
   'view.network': 'Réseau',
   'view.wifi': 'Wi-Fi',
-  'view.firewall': 'Pare-feu',
   'view.storage': 'Stockage',
   'view.services': 'Services et VM',
   'view.maintenance': 'Maintenance',
@@ -37,7 +36,6 @@ export default {
   'section.accessPoint': 'Point d’accès',
   'section.addNetwork': 'Ajouter un réseau',
   'section.firewall': 'Pare-feu',
-  'section.interfaces': 'Interfaces et zones',
   'section.filesystems': 'Systèmes de fichiers',
   'section.hardware': 'Erreurs matérielles',
   'section.windowsDisk': 'Disque de la VM Windows (C:)',
@@ -146,4 +144,6 @@ export default {
   'name.windowsDiskUnread': 'Lu seulement quand la VM tourne',
   'section.cpuMemory': 'Processeur et mémoire',
   'section.networksRouted': 'Réseaux',
+  'col.zone': 'Zone du pare-feu',
+  'section.technicalInterfaces': 'Autres interfaces',
 };

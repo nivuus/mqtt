@@ -60,7 +60,7 @@ tab (a failing one shows under "Needs attention"), updates are one counted line 
 the overview and one table on Maintenance (up-to-date rows folded), a graph's
 legend gives the current values so the lists below it hold only the rest, and
 what is edited is edited where it is read: a Wi-Fi network's line opens into its
-form, a firewall zone's line into its editor, a device's line into its fixed
+form, a firewall zone's line into its editor (the firewall is part of the Network tab, and a network's zone is chosen in its row), a device's line into its fixed
 address. `test/features.test.js` keeps that promise: an entity or an action the
 dashboard offered before must still be reachable. Entities that are only noise in
 some states (networks nobody is on, the Windows disk while the VM is off, the

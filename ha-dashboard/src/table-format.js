@@ -33,6 +33,8 @@ export const STYLE = `
   button.action:focus-visible { outline: 2px solid var(--primary-color); }
   button.action ha-icon { --mdc-icon-size: 18px; }
   button.action.fold { margin: 4px 8px 8px; color: var(--secondary-text-color); }
+  select.choice { font: inherit; color: var(--primary-text-color); background: var(--card-background-color, transparent);
+                  border: 1px solid var(--outline-color, var(--divider-color)); border-radius: 8px; padding: 4px 8px; }
   .empty { padding: 16px; color: var(--secondary-text-color); }
 `;
 

@@ -111,14 +111,24 @@ test('no view lets a tap reach an entity that changes the firewall, a Wi-Fi netw
   }
 });
 
-test('each zone with rules or interfaces gets an editor, and each interface a place in the move form', () => {
-  const nodes = [...walk(buildView('firewall', ctx()))].map(([n]) => n);
+test('each zone with rules or interfaces gets an editor, and each interface one place to change its zone', () => {
+  const nodes = [...walk(buildView('network', ctx()))].map(([n]) => n);
   const cards = nodes.filter((n) => n?.type === 'custom:nivuus-zone-card');
   assert.deepEqual(cards.map((c) => c.zone).sort(), ['docker', 'drop', 'external', 'home', 'internal', 'public', 'trusted']);
   assert.ok(cards.find((c) => c.zone === 'home').interfaces.includes('localBridge'));
-  const form = nodes.find((n) => n?.type === 'custom:nivuus-form-card');
-  assert.ok(form.fields.some((f) => f.service.data.interface === 'localBridge'));
-  for (const f of form.fields) assert.equal(f.service.name, 'set_interface_zone');
+  // A network's zone is chosen in its row of the networks table; the other interfaces' in the form.
+  const inTable = nodes.filter((n) => n?.select?.tap_action?.perform_action === 'nivuus_wizard.set_interface_zone')
+    .map((n) => n.select.tap_action.data.interface);
+  const form = nodes.find((n) => n?.type === 'custom:nivuus-form-card' && n.fields.every((f) => f.service?.name === 'set_interface_zone'));
+  const inForm = form.fields.map((f) => f.service.data.interface);
+  assert.ok(inTable.includes('localBridge'));
+  assert.deepEqual(inTable.filter((i) => inForm.includes(i)), []);
+  const all = buildModel(entries, host.states).firewall.interfaces.map((i) => i.name);
+  const shown = nodes.filter((n) => n?.cells?.zone?.entity).length;
+  assert.equal(inTable.length + inForm.length + shown, all.length);
+  for (const n of nodes.filter((x) => x?.select)) assert.ok(n.select.tap_action.confirmation?.text, 'a zone choice asks first');
+  const m = buildModel(entries, host.states);
+  for (const up of [...m.wan.map((i) => i.name), m.pppoe.iface]) assert.ok(!inTable.includes(up), `${up} never offers a move`);
 });
 
 test('the overview shows the all-clear note only when no check fails', () => {
