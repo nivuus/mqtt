@@ -165,6 +165,40 @@ describe('admin.wifi_update', () => {
   });
 });
 
+describe('admin.wifi_update: hidden, isolated, bands', () => {
+  it('hides a network and lets its clients see each other, with a reload', async () => {
+    expect(await admin('wifi_update', { ssid: 'guests', hidden: true, isolated: false })).toMatchObject({ ok: true, applied: 'reload' });
+    expect(radio).toContain('ssid=guests\nignore_broadcast_ssid=1\n');
+    expect(radio).toContain('ap_isolate=0');
+    expect(systemctl).toEqual([['reload', 'hostapd']]);
+    const status = client.publishedMessages.filter((m) => m.topic.endsWith('/status/attributes')).map((m) => JSON.parse(String(m.message)));
+    expect(status).toContainEqual({ hidden: true, isolated: false, bands: ['2.4'], main: false });
+  });
+
+  it('refuses a flag that is not a boolean, and a band no radio has', async () => {
+    expect(await admin('wifi_update', { ssid: 'guests', hidden: 'yes' })).toMatchObject({ ok: false, failed: 'invalid', detail: 'hidden' });
+    expect(await admin('wifi_update', { ssid: 'guests', bands: ['6'] })).toMatchObject({ ok: false, failed: 'invalid', detail: 'bands' });
+    expect(await admin('wifi_update', { ssid: 'guests', bands: ['5'] })).toMatchObject({ ok: false, failed: 'invalid', detail: 'bands' });
+    expect(radio).toBe(RADIO);
+    expect(systemctl).toEqual([]);
+  });
+
+  it('keeps a radio main network on its radio', async () => {
+    expect(await admin('wifi_update', { ssid: 'home', bands: [] })).toMatchObject({ ok: false, failed: 'invalid', detail: 'bands' });
+    expect(radio).toBe(RADIO);
+  });
+});
+
+describe('admin.wifi_radio', () => {
+  it('never touches the 2.4 GHz radio, and says when there is no 5 GHz one', async () => {
+    expect(await admin('wifi_radio', { band: '2.4', channel: 1, width: 20 })).toMatchObject({ ok: false, failed: 'band-locked' });
+    expect(await admin('wifi_radio', { band: '5', channel: 36, width: 80 })).toMatchObject({ ok: false, failed: 'no-config' });
+    expect(await admin('wifi_radio', { band: '5', channel: '36', width: 80 })).toMatchObject({ ok: false, failed: 'invalid', detail: 'channel' });
+    expect(radio).toBe(RADIO);
+    expect(systemctl).toEqual([]);
+  });
+});
+
 describe('admin.wifi_delete', () => {
   it('removes a secondary network and restarts hostapd', async () => {
     expect(await admin('wifi_delete', { ssid: 'guests' })).toEqual({ ok: true, action: 'delete', ssid: 'guests', applied: 'restart' });

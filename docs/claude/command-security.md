@@ -95,6 +95,8 @@ Assistant, through another door:
 | move an interface to a zone | `admin.interface_zone` | `firewalld_manager/<iface>_zone_select/set` |
 | create a Wi-Fi network | `admin.wifi_create` | `hostapd_manager/new_*/set` + `command/add_hotspot` |
 | rename / re-key a Wi-Fi network | `admin.wifi_update` | `hostapd_manager/network_<n>/*/set` + `command/apply` |
+| hide, isolate, move between bands | `admin.wifi_update` | none (admin action only) |
+| 5 GHz channel and width | `admin.wifi_radio` | none (admin action only) |
 | delete a Wi-Fi network | `admin.wifi_delete` | `hostapd_manager/network_<n>/command/delete` |
 | save the PPPoE credentials | `admin.pppoe_credentials` | `pppoe_credentials/*_input/set` + `command/save_credentials` |
 | restart a watched unit | `admin.restart_service` | `systemd_services/<unit>/restart` |

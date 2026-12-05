@@ -18,3 +18,15 @@ export function malformedField(params: Params, required: string[], optional: str
   for (const key of optional) if (params[key] !== undefined && typeof params[key] !== 'string') return key;
   return null;
 }
+
+/** The first optional key that is present but not a boolean. */
+export function malformedFlag(params: Params, optional: string[]): string | null {
+  for (const key of optional) if (params[key] !== undefined && typeof params[key] !== 'boolean') return key;
+  return null;
+}
+
+/** The first required key that is not a whole number. */
+export function malformedNumber(params: Params, required: string[]): string | null {
+  for (const key of required) if (!Number.isInteger(params[key])) return key;
+  return null;
+}

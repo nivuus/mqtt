@@ -17,12 +17,16 @@ import logger from '../../utils/logger';
 import { ActionResult, failure } from '../../core/actionResult';
 import { SecurityType, isSecurityType, networkConfigProblem, networkProblemText } from './securityProfiles';
 import {
-  NetworkConfig, BssConfig, parseNetworkConfig, parseBssConfigs, listBridges, addBss, updateNetwork, removeNetwork, defaultBridge,
+  NetworkConfig, BssConfig, parseNetworkConfig, parseBssConfigs, listBridges, addBss, removeNetwork, defaultBridge,
 } from './hostapdConfigText';
+import { RadioFile, planNetworkUpdate, planRefusalText } from './networkUpdate';
+import { Band, BANDS, radioBand } from './networkSettings';
+import { changeRadio, radioAttributes, readRadio } from './radioChange';
+import { radioHost } from './radioHost';
 import { ApplyMode, ApplyResult, readHostapdConfig, writeHostapdConfig, applyToHostapd } from './hostapdService';
 import { SerialQueue } from '../vpn/serialQueue';
-import { NetworkChanges, NewNetworkRequest, WifiAction, WifiFailure, WifiResult } from './wifiChanges';
-import { EntitySpec, globalEntities, networkEntities, guestEntity, bandsLabel } from './hostapdEntities';
+import { NetworkChanges, NewNetworkRequest, RadioRequest, WifiAction, WifiFailure, WifiResult } from './wifiChanges';
+import { EntitySpec, globalEntities, networkEntities, guestEntity, radioEntity, bandsLabel } from './hostapdEntities';
 import { guestJoinInfo } from './guestJoin';
 import { GUEST_BRIDGE } from '../network/lanBridges';
 
@@ -42,6 +46,8 @@ export class HostapdManager extends BaseFeature {
   private networks: Map<string, NetworkConfig> = new Map();
   private bridges: string[] = [];
   private bsses: BssConfig[] = []; // every BSS of every file, unmerged: the guest join data is derived from these
+  private fileBands: Map<string, Band> = new Map(); // each radio file's band, from its hw_mode
+  private radioDiscovered = false;
   private pendingChanges: Map<string, Partial<NetworkConfig>> = new Map();
   private form: NewNetworkForm = { ssid: '', password: '', securityType: 'WPA2/WPA3-Mixed', bridge: '' };
   private networkIdCounter = 0;
@@ -187,23 +193,30 @@ export class HostapdManager extends BaseFeature {
     });
   }
 
-  /** Renames a network, changes its passphrase or its security. */
+  /**
+   * Renames a network, changes its passphrase or security, hides it, isolates its clients,
+   * or moves it between radios. Every file is planned before any is written
+   * (networkUpdate.ts); a move between radios needs a restart, the rest a reload.
+   */
   public updateNetwork(ssid: string, changes: NetworkChanges): Promise<WifiResult> {
     return this.changes.run(async () => {
       const refuse = (failed: WifiFailure, text: string, detail?: string) => this.refuse('update', ssid, failed, text, detail);
       const network = this.networks.get(ssid);
       if (!network) return refuse('unknown-network', `Error: unknown network ${ssid}`);
       if (Object.keys(changes).length === 0) return refuse('no-change', `No changes to apply for ${ssid}`);
-      const newSsid = changes.ssid ?? network.ssid;
-      // No channel ever shows the stored passphrase, so an empty one means "keep it".
-      const password = changes.password || network.password;
-      const securityType = changes.securityType ?? network.securityType;
-      const problem = networkConfigProblem(newSsid, password, securityType);
-      if (problem) return refuse('invalid', `Validation error: ${networkProblemText(problem, securityType)}`, problem);
-      if (newSsid !== ssid && this.networks.has(newSsid)) return refuse('exists', `Error: network ${newSsid} already exists`);
+      let files: RadioFile[];
+      try {
+        files = await Promise.all(this.configPaths.map(async (path) => ({ path, content: await readHostapdConfig(path) })));
+      } catch (error: any) {
+        return refuse('write', `Error: ${error.message}`, String(error.message));
+      }
+      const plan = planNetworkUpdate(files, network, changes, (name) => this.networks.has(name));
+      if (!plan.ok) {
+        return refuse(plan.failed, planRefusalText(plan, ssid, changes.securityType ?? network.securityType), plan.detail);
+      }
+      const newSsid = plan.ssid;
 
-      const error = await this.writeFiles(network.configFiles,
-        (content) => updateNetwork(content, ssid, newSsid, password, securityType as SecurityType));
+      const error = await this.writeFiles([...plan.contents.keys()], (_content, file) => plan.contents.get(file)!);
       // Not written: the network still has its old SSID, its entities and its pending edits.
       if (error) return refuse('write', `Error: ${error}`, error);
       this.pendingChanges.delete(ssid);
@@ -215,7 +228,16 @@ export class HostapdManager extends BaseFeature {
         this.discovered.delete(ssid);
         this.discovered.add(newSsid);
       }
-      return this.applyChange('update', ssid, 'reload', `Update ${ssid}`);
+      return this.applyChange('update', ssid, plan.mode, `Update ${ssid}`);
+    });
+  }
+
+  /** Moves the 5 GHz radio to another channel or width; it comes back if hostapd never gets there. */
+  public changeRadio(request: RadioRequest): Promise<WifiResult> {
+    return this.changes.run(async () => {
+      const result = await changeRadio(radioHost((m) => this.report(m)), this.configPaths, request);
+      await this.update();
+      return result;
     });
   }
 
@@ -253,10 +275,13 @@ export class HostapdManager extends BaseFeature {
     const networks = new Map<string, NetworkConfig>();
     const bridges = new Set<string>();
     const bsses: BssConfig[] = [];
+    const fileBands = new Map<string, Band>();
     let failed = false;
     for (const path of this.configPaths) {
       try {
         const content = await readHostapdConfig(path);
+        const band = radioBand(content);
+        if (band) fileBands.set(path, band);
         listBridges(content).forEach((b) => bridges.add(b));
         bsses.push(...parseBssConfigs(content));
         parseNetworkConfig(content, path).forEach((network, ssid) => {
@@ -275,6 +300,7 @@ export class HostapdManager extends BaseFeature {
     this.networks = networks;
     this.bridges = [...bridges];
     this.bsses = bsses;
+    this.fileBands = fileBands;
     return !failed;
   }
 
@@ -304,11 +330,42 @@ export class HostapdManager extends BaseFeature {
     }
     const list = [...this.networks.values()].map((n) => ({
       name: n.ssid, sources: n.configFiles.map((f) => f.split('/').pop() || f),
-      security: n.securityType, bands: bandsLabel(n.configFiles), bridge: n.bridge ?? '',
+      security: n.securityType, bands: bandsLabel(this.bandsOf(n)), bridge: n.bridge ?? '',
     }));
     await this.publishState(`${this.featureName}/ssids_count/state`, this.networks.size, true);
     await this.publishAttributes(`${this.featureName}/ssids_list/attributes`, { list }, true);
     await this.publishNetworkStates();
+    await this.publishRadio();
+  }
+
+  private bandsOf(network: NetworkConfig): Band[] {
+    return BANDS.filter((band) => network.configFiles.some((f) => this.fileBands.get(f) === band));
+  }
+
+  /**
+   * The 5 GHz radio: state = the channel it really uses (iw), attributes = its width, what
+   * its file says, and every channel/width it can take (`<channel>/<width>`, with radar
+   * listen). Withdrawn when no file is a 5 GHz radio.
+   */
+  private async publishRadio(): Promise<void> {
+    const path = [...this.fileBands].find(([, band]) => band === '5')?.[0];
+    let radio;
+    try {
+      radio = path ? await readRadio(radioHost((m) => this.report(m)), path) : undefined;
+    } catch (error: any) {
+      logger.error(`Cannot read the 5 GHz radio: ${error.message}`);
+    }
+    if (!radio) {
+      if (this.radioDiscovered) await this.removeEntityDiscovery('sensor', 'radio_5ghz');
+      this.radioDiscovered = false;
+      return;
+    }
+    if (!this.radioDiscovered) {
+      await this.publishSpecs([radioEntity(this.featureName, (p) => this.prefixTopic(p))]);
+      this.radioDiscovered = true;
+    }
+    await this.publishState(`${this.featureName}/radio_5ghz/state`, radio.live ? radio.live.channel : 'off', true);
+    await this.publishAttributes(`${this.featureName}/radio_5ghz/attributes`, radioAttributes(radio), true);
   }
 
   private async publishNetworkStates(): Promise<void> {
@@ -323,7 +380,10 @@ export class HostapdManager extends BaseFeature {
       // Always the empty value: it also overwrites a passphrase retained by an older agent.
       await this.publishTextState(`${this.featureName}/network_${id}/password/state`, '');
       await state('security', network.securityType);
-      await state('status', `Active (${bandsLabel(network.configFiles)})`);
+      await state('status', `Active (${bandsLabel(this.bandsOf(network))})`);
+      await this.publishAttributes(`${this.featureName}/network_${id}/status/attributes`, {
+        hidden: network.hidden, isolated: network.isolated, bands: this.bandsOf(network), main: network.isPrimary,
+      }, true);
     }
     await this.publishGuestJoin();
   }

@@ -1,0 +1,75 @@
+// src/features/wifi/__tests__/networkUpdate.test.ts
+
+import { parseNetworkConfig } from '../hostapdConfigText';
+import { RadioFile, bandsOf, planNetworkUpdate } from '../networkUpdate';
+
+const radio = (iface: string, mode: string) => [
+  `interface=${iface}0`, `hw_mode=${mode}`, 'ssid=home', 'bridge=localBridge',
+  'wpa=2', 'wpa_key_mgmt=WPA-PSK', 'wpa_passphrase=home-secret-1',
+  `bss=${iface}1`, 'ssid=guests', 'bridge=publicBridge', 'ap_isolate=1',
+  'wpa=2', 'wpa_key_mgmt=WPA-PSK', 'wpa_passphrase=guest-secret', '',
+].join('\n');
+const FILES: RadioFile[] = [{ path: '/2.4', content: radio('wlp11s', 'g') }, { path: '/5', content: radio('wlp10s', 'a') }];
+
+/** The networks as the manager merges them across files. */
+function networks(files: RadioFile[]) {
+  const all = new Map<string, ReturnType<typeof parseNetworkConfig> extends Map<string, infer N> ? N : never>();
+  for (const f of files) {
+    parseNetworkConfig(f.content, f.path).forEach((n, ssid) => {
+      const e = all.get(ssid);
+      if (e) { e.configFiles.push(f.path); e.isPrimary ||= n.isPrimary; } else all.set(ssid, n);
+    });
+  }
+  return all;
+}
+const taken = (ssid: string) => networks(FILES).has(ssid);
+const after = (contents: Map<string, string>) => FILES.map((f) => ({ path: f.path, content: contents.get(f.path) ?? f.content }));
+
+describe('planning a change to one network', () => {
+  it('reads the bands from the files that carry it', () => {
+    expect(bandsOf(networks(FILES).get('guests')!, FILES)).toEqual(['2.4', '5']);
+  });
+
+  it('hides and un-isolates a network on every radio with a reload', () => {
+    const plan = planNetworkUpdate(FILES, networks(FILES).get('guests')!, { hidden: true, isolated: false }, taken);
+    expect(plan).toMatchObject({ ok: true, mode: 'reload' });
+    if (!plan.ok) return;
+    expect(plan.contents.size).toBe(2);
+    expect(networks(after(plan.contents)).get('guests')).toMatchObject({ hidden: true, isolated: false });
+  });
+
+  it('takes a network off a radio, then back, with a restart, keeping its settings', () => {
+    const off = planNetworkUpdate(FILES, networks(FILES).get('guests')!, { bands: ['5'] }, taken);
+    expect(off).toMatchObject({ ok: true, mode: 'restart' });
+    if (!off.ok) return;
+    const without = after(off.contents);
+    expect(networks(without).get('guests')!.configFiles).toEqual(['/5']);
+    const on = planNetworkUpdate(without, networks(without).get('guests')!, { bands: ['2.4', '5'] }, taken);
+    if (!on.ok) throw new Error(on.failed);
+    const back = networks(after(new Map([...off.contents, ...on.contents])));
+    expect(back.get('guests')).toMatchObject({ isolated: true, password: 'guest-secret', bridge: 'publicBridge' });
+    expect(back.get('guests')!.configFiles.sort()).toEqual(['/2.4', '/5']);
+  });
+
+  it('keeps a radio main network on its radio', () => {
+    expect(planNetworkUpdate(FILES, networks(FILES).get('home')!, { bands: ['5'] }, taken)).toEqual({ ok: false, failed: 'primary' });
+    // Hiding it is fine.
+    expect(planNetworkUpdate(FILES, networks(FILES).get('home')!, { hidden: true }, taken)).toMatchObject({ ok: true, mode: 'reload' });
+  });
+
+  it('refuses no band, an unknown band and a change that changes nothing', () => {
+    const guests = networks(FILES).get('guests')!;
+    expect(planNetworkUpdate(FILES, guests, { bands: [] }, taken)).toEqual({ ok: false, failed: 'invalid', detail: 'bands' });
+    expect(planNetworkUpdate([FILES[1]], { ...guests, configFiles: ['/5'] }, { bands: ['2.4'] }, taken))
+      .toEqual({ ok: false, failed: 'invalid', detail: 'bands' });
+    expect(planNetworkUpdate(FILES, guests, { isolated: true, bands: ['2.4', '5'] }, taken)).toEqual({ ok: false, failed: 'no-change' });
+  });
+
+  it('renames and changes bands in one change', () => {
+    const plan = planNetworkUpdate(FILES, networks(FILES).get('guests')!, { ssid: 'visitors', bands: ['2.4'] }, taken);
+    if (!plan.ok) throw new Error(plan.failed);
+    const n = networks(after(plan.contents));
+    expect(n.has('guests')).toBe(false);
+    expect(n.get('visitors')!.configFiles).toEqual(['/2.4']);
+  });
+});

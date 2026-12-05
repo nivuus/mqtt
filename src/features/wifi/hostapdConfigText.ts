@@ -17,6 +17,7 @@ export interface NetworkConfig {
   bssInterfaces?: string[];
   bridge?: string;
   hidden: boolean; // ignore_broadcast_ssid is set: the SSID is not broadcast
+  isolated: boolean; // ap_isolate is set: its clients cannot reach each other over the air
 }
 
 export interface NewBss {
@@ -36,13 +37,13 @@ const POLICY_KEYS = [
   'rrm_beacon_report', 'multicast_to_unicast', 'bss_transition',
 ];
 
-interface Section {
+export interface Section {
   start: number; // index of the bss= line, or 0 for the first section
   end: number; // exclusive
   primary: boolean;
 }
 
-const keyOf = (line: string): string | undefined => {
+export const keyOf = (line: string): string | undefined => {
   const trimmed = line.trim();
   if (!trimmed || trimmed.startsWith('#')) return undefined;
   const eq = trimmed.indexOf('=');
@@ -51,7 +52,7 @@ const keyOf = (line: string): string | undefined => {
 
 const valueOf = (line: string): string => line.trim().substring(line.trim().indexOf('=') + 1).trim();
 
-function sections(lines: string[]): Section[] {
+export function sections(lines: string[]): Section[] {
   const starts = [0];
   lines.forEach((line, i) => { if (keyOf(line) === 'bss') starts.push(i); });
   return starts.map((start, n) => ({
@@ -61,14 +62,14 @@ function sections(lines: string[]): Section[] {
   }));
 }
 
-function sectionValue(lines: string[], section: Section, key: string): string | undefined {
+export function sectionValue(lines: string[], section: Section, key: string): string | undefined {
   for (let i = section.start; i < section.end; i++) {
     if (keyOf(lines[i]) === key) return valueOf(lines[i]);
   }
   return undefined;
 }
 
-function sectionOfSsid(lines: string[], ssid: string): Section | undefined {
+export function sectionOfSsid(lines: string[], ssid: string): Section | undefined {
   return sections(lines).find((s) => sectionValue(lines, s, 'ssid') === ssid);
 }
 
@@ -112,16 +113,19 @@ export function parseNetworkConfig(content: string, filePath: string): Map<strin
     const bridge = sectionValue(lines, section, 'bridge');
     const hiddenValue = sectionValue(lines, section, 'ignore_broadcast_ssid');
     const hidden = hiddenValue !== undefined && hiddenValue !== '0';
+    const isolateValue = sectionValue(lines, section, 'ap_isolate');
+    const isolated = isolateValue !== undefined && isolateValue !== '0';
     const existing = networks.get(ssid);
     if (existing) {
       if (bss) existing.bssInterfaces = [...(existing.bssInterfaces ?? []), bss];
       if (bridge) existing.bridge = bridge;
       existing.hidden = existing.hidden || hidden;
+      existing.isolated = existing.isolated || isolated;
       continue;
     }
     networks.set(ssid, {
       ssid, password, securityType, configFiles: [filePath], isPrimary: section.primary,
-      bssInterfaces: bss ? [bss] : undefined, bridge, hidden,
+      bssInterfaces: bss ? [bss] : undefined, bridge, hidden, isolated,
     });
   }
   return networks;
@@ -150,15 +154,7 @@ export function listBridges(content: string): string[] {
 export function addBss(content: string, network: NewBss): { content: string; ifname: string } {
   const lines = content.replace(/\n+$/, '').split('\n');
   const all = sections(lines);
-  const radioIf = sectionValue(lines, all[0], 'interface');
-  if (!radioIf) throw new Error('No interface= line: not a hostapd radio configuration');
-  const base = radioIf.replace(/\d+$/, '');
-  const used = all
-    .map((s) => (s.primary ? radioIf : sectionValue(lines, s, 'bss')) ?? '')
-    .filter((name) => name.startsWith(base))
-    .map((name) => parseInt(name.substring(base.length), 10))
-    .filter((n) => !Number.isNaN(n));
-  const ifname = `${base}${Math.max(...used) + 1}`;
+  const ifname = nextBssName(lines);
 
   const template = all.find((s) => sectionValue(lines, s, 'bridge') === network.bridge);
   const policy = POLICY_KEYS
@@ -176,6 +172,20 @@ export function addBss(content: string, network: NewBss): { content: string; ifn
     ...Object.entries(security).map(([key, value]) => `${key}=${value}`),
   ];
   return { content: [...lines, ...section].join('\n') + '\n', ifname };
+}
+
+/** The interface name of a new BSS on this radio: the radio's own name with the next free number. */
+export function nextBssName(lines: string[]): string {
+  const all = sections(lines);
+  const radioIf = sectionValue(lines, all[0], 'interface');
+  if (!radioIf) throw new Error('No interface= line: not a hostapd radio configuration');
+  const base = radioIf.replace(/\d+$/, '');
+  const used = all
+    .map((s) => (s.primary ? radioIf : sectionValue(lines, s, 'bss')) ?? '')
+    .filter((name) => name.startsWith(base))
+    .map((name) => parseInt(name.substring(base.length), 10))
+    .filter((n) => !Number.isNaN(n));
+  return `${base}${Math.max(...used) + 1}`;
 }
 
 /** Rename and/or re-secure the BSS whose ssid is `oldSsid`. */

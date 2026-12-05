@@ -1,0 +1,147 @@
+Band 2:
+	* 5180 MHz [36] 
+	  Maximum TX power: 23.0 dBm
+	  Channel widths: 20MHz HT40+ VHT80 VHT160
+	* 5200 MHz [40] 
+	  Maximum TX power: 23.0 dBm
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	* 5220 MHz [44] 
+	  Maximum TX power: 23.0 dBm
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	* 5240 MHz [48] 
+	  Maximum TX power: 23.0 dBm
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	* 5260 MHz [52] 
+	  Maximum TX power: 20.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5280 MHz [56] 
+	  Maximum TX power: 20.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5300 MHz [60] 
+	  Maximum TX power: 20.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5320 MHz [64] 
+	  Maximum TX power: 20.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5500 MHz [100] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5520 MHz [104] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5540 MHz [108] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5560 MHz [112] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5580 MHz [116] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5600 MHz [120] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5620 MHz [124] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5640 MHz [128] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5660 MHz [132] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5680 MHz [136] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5700 MHz [140] 
+	  Maximum TX power: 24.0 dBm
+	  No IR
+	  Radar detection
+	  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5720 MHz [144] 
+	  Maximum TX power: 13.0 dBm
+	  Radar detection
+	  Channel widths: 20MHz HT40- VHT80
+	  DFS state: usable (for 7311 sec)
+	  DFS CAC time: 60000 ms
+	* 5745 MHz [149] 
+	  Maximum TX power: 13.0 dBm
+	  Channel widths: 20MHz HT40+ VHT80
+	* 5765 MHz [153] 
+	  Maximum TX power: 13.0 dBm
+	  Channel widths: 20MHz HT40- HT40+ VHT80
+	* 5785 MHz [157] 
+	  Maximum TX power: 13.0 dBm
+	  Channel widths: 20MHz HT40- HT40+ VHT80
+	* 5805 MHz [161] 
+	  Maximum TX power: 13.0 dBm
+	  Channel widths: 20MHz HT40- HT40+ VHT80
+	* 5825 MHz [165] 
+	  Maximum TX power: 13.0 dBm
+	  Channel widths: 20MHz HT40- HT40+ VHT80
+	* 5845 MHz [169] 
+	  Maximum TX power: 13.0 dBm
+	  No IR
+	  Channel widths: HT40- HT40+ VHT80
+	* 5865 MHz [173] 
+	  Maximum TX power: 13.0 dBm
+	  No IR
+	  Channel widths: 20MHz HT40- VHT80
