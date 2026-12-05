@@ -1,19 +1,22 @@
-// "Network": throughput and the networks in one table, the guest VPN, the
-// PPPoE fallback in one card, then the devices of each network with their
-// fixed addresses (edit/devices-card.js).
+// "Network": throughput and the networks in one table (with each one's
+// firewall zone, changed in place), the guest VPN, the PPPoE fallback in one
+// card, the devices of each network with their fixed addresses
+// (edit/devices-card.js), then the firewall (firewall-section.js).
 
 import { list, row, table, history, curve, section, view, formCard, devicesCard, when } from '../cards.js';
 import { RESERVABLE_BRIDGES } from '../model/network.js';
 import { guestVpnRows } from './host-actions.js';
+import { firewallSections, zoneChoice } from './firewall-section.js';
 
 export function network(m, t, offers) {
   const uplink = m.wan[0];
+  const routed = routedInterfaces(m);
   const reservable = m.bridges.filter((b) => RESERVABLE_BRIDGES.includes(b.name));
   return view('network', t('view.network'), [
     section([
       uplink && history([curve(uplink.traffic.down, t('name.download')), curve(uplink.traffic.up, t('name.upload'))],
         { title: t('name.throughput6h'), hours_to_show: 6 }),
-      interfaces(m, t),
+      interfaces(m, t, routed, offers),
     ], { column_span: 2 }),
     section([guestVpn(m, t, offers)]),
     section([pppoe(m, t)]),
@@ -26,15 +29,22 @@ export function network(m, t, offers) {
         ...(!fixable && b.count && { visibility: [when.above(b.count, 0)] }),
       })], { column_span: 2 });
     }),
+    ...firewallSections(m, t, offers, new Set(routed.map((i) => i.name))),
   ], { max_columns: 2 });
 }
 
+/** The interfaces that are networks: each bridge and each link the agent measures (uplink, PPPoE). */
+function routedInterfaces(m) {
+  const bridges = new Set(m.bridges.map((b) => b.name.toLowerCase()));
+  return m.interfaces.filter((i) => bridges.has(i.name.toLowerCase()) || i.traffic.down);
+}
+
 /**
- * The networks the server routes: each bridge and each link it measures (the uplink,
- * the PPPoE fallback). Interfaces that only carry them (VLAN parents, ports of a
- * bridge) and their zones are on the Firewall tab.
+ * The networks the server routes, with the firewall zone each one sits in, changed in
+ * place (admin-only, confirmed). Interfaces that only carry them (VLAN parents, bridge
+ * ports) are in the firewall part below.
  */
-function interfaces(m, t) {
+function interfaces(m, t, routed, offers) {
   const bridges = new Map(m.bridges.map((b) => [b.name.toLowerCase(), b]));
   const uplinks = new Set(m.wan.map((i) => i.name));
   const name = (i) => {
@@ -42,25 +52,26 @@ function interfaces(m, t) {
     if (i.name === m.pppoe.iface) return `${t('name.pppoeLink')} (${i.name})`;
     return t.iface(i.name);
   };
-  const rows = m.interfaces
-    .filter((i) => bridges.has(i.name.toLowerCase()) || i.traffic.down)
-    .map((i) => {
-      const b = bridges.get(i.name.toLowerCase());
-      const tr = i.traffic;
-      return {
-        cells: {
-          name: { text: name(i) },
-          subnet: b ? { entity: b.info } : { text: '—' },
-          devices: b ? { entity: b.count, numeric: true } : { text: '' },
-          down: tr.down ? { entity: tr.down, numeric: true } : { text: '' },
-          up: tr.up ? { entity: tr.up, numeric: true } : { text: '' },
-          total: tr.totalDown ? { entity: tr.totalDown, numeric: true, muted: true } : { text: '' },
-        },
-      };
-    });
+  const editable = offers('set_interface_zone');
+  const rows = routed.map((i) => {
+    const b = bridges.get(i.name.toLowerCase());
+    const tr = i.traffic;
+    return {
+      cells: {
+        name: { text: name(i) },
+        subnet: b ? { entity: b.info } : { text: '—' },
+        zone: editable ? zoneChoice(i, t) : (i.zoneSelect ? { entity: i.zoneSelect } : { text: '—' }),
+        devices: b ? { entity: b.count, numeric: true } : { text: '' },
+        down: tr.down ? { entity: tr.down, numeric: true } : { text: '' },
+        up: tr.up ? { entity: tr.up, numeric: true } : { text: '' },
+        total: tr.totalDown ? { entity: tr.totalDown, numeric: true, muted: true } : { text: '' },
+      },
+    };
+  });
   return table(t('section.networksRouted'), 'mdi:lan', [
     { key: 'name', label: t('col.network'), sortable: true },
     { key: 'subnet', label: t('col.subnet') },
+    { key: 'zone', label: t('col.zone') },
     { key: 'devices', label: t('col.devices'), sortable: true, align: 'end' },
     { key: 'down', label: t('name.download'), sortable: true, align: 'end' },
     { key: 'up', label: t('name.upload'), sortable: true, align: 'end' },

@@ -21,7 +21,6 @@ export default {
   'view.performance': 'Performance',
   'view.network': 'Network',
   'view.wifi': 'Wi-Fi',
-  'view.firewall': 'Firewall',
   'view.storage': 'Storage',
   'view.services': 'Services & VMs',
   'view.maintenance': 'Maintenance',
@@ -37,7 +36,6 @@ export default {
   'section.accessPoint': 'Access point',
   'section.addNetwork': 'Add a network',
   'section.firewall': 'Firewall',
-  'section.interfaces': 'Interfaces and zones',
   'section.filesystems': 'Filesystems',
   'section.hardware': 'Hardware errors',
   'section.windowsDisk': 'Windows VM disk (C:)',
@@ -146,4 +144,6 @@ export default {
   'name.windowsDiskUnread': 'Read only while the VM runs',
   'section.cpuMemory': 'Processor and memory',
   'section.networksRouted': 'Networks',
+  'col.zone': 'Firewall zone',
+  'section.technicalInterfaces': 'Other interfaces',
 };

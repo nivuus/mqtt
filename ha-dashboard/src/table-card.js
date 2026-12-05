@@ -14,6 +14,9 @@
 //         `tones` maps a state to a dot colour ('ok' | 'warn' | 'bad') where the default reading is wrong;
 //         `levels` ({ warn, bad }) colours a numeric state by threshold;
 //         `tonePrefixes` does the same for states that start with a key ("Active (2.4+5GHz)").
+//   Cell { select: { entity, tap_action, key } } is a choice changed in place: its options are the
+//         select entity's, and choosing one runs `tap_action` (Home Assistant's own confirmation)
+//         with the chosen option added to its data under `key`. The entity itself is never written.
 //   empty                  text shown when there is no row
 //   fold: { label }        rows whose `fold` ({ entity, states }) matches the live state are
 //                          hidden behind one line; `label` reads `{n}`, the number hidden
@@ -36,11 +39,12 @@ function defineCard() {
 
     set hass(hass) {
       this._hass = hass;
-      // Re-render only when a state this table shows changed.
+      // Re-render only when a state this table shows changed, and never under an open choice.
       const signature = this._entities().map((e) => hass.states[e]?.last_updated ?? '').join('|');
       if (signature !== this._signature) {
         this._signature = signature;
-        this._render();
+        if (this.shadowRoot?.activeElement?.tagName === 'SELECT') this._stale = true;
+        else this._render();
       }
     }
 
@@ -56,7 +60,10 @@ function defineCard() {
       const out = new Set();
       for (const r of this._config.rows) {
         if (r.entity) out.add(r.entity);
-        for (const c of Object.values(r.cells)) if (c.entity) out.add(c.entity);
+        for (const c of Object.values(r.cells)) {
+          const e = c.entity ?? c.select?.entity;
+          if (e) out.add(e);
+        }
       }
       return [...out];
     }
@@ -183,6 +190,10 @@ function defineCard() {
         }
         const cell = row.cells[col.key];
         if (!cell) continue;
+        if (cell.select) {
+          td.append(this._select(cell.select));
+          continue;
+        }
         const text = this._text(cell);
         if (cell.dot && cell.entity) {
           const state = this._hass.states[cell.entity]?.state;
@@ -195,6 +206,25 @@ function defineCard() {
         if (cell.numeric) td.classList.add('num');
       }
       return tr;
+    }
+
+    /** A choice changed in place; Home Assistant asks for the confirmation and runs the action. */
+    _select({ entity, tap_action, key }) {
+      const s = this._hass.states[entity];
+      const select = document.createElement('select');
+      select.className = 'choice';
+      for (const o of s?.attributes.options ?? []) {
+        select.append(Object.assign(document.createElement('option'), { value: o, textContent: o, selected: o === s.state }));
+      }
+      select.disabled = !s || this._hass.user?.is_admin === false;
+      select.addEventListener('click', (ev) => ev.stopPropagation());
+      select.addEventListener('change', () => {
+        this._act({ tap_action: { ...tap_action, data: { ...tap_action.data, [key]: select.value } } });
+        // The choice shows the server's state until the server says it changed.
+        this._render();
+      });
+      select.addEventListener('blur', () => { if (this._stale) { this._stale = false; this._render(); } });
+      return select;
     }
 
     _button(action) {

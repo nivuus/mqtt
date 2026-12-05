@@ -4,7 +4,6 @@ import { overview } from './overview.js';
 import { performance } from './performance.js';
 import { network } from './network.js';
 import { wifi } from './wifi.js';
-import { firewall } from './firewall.js';
 import { storage } from './storage.js';
 import { services } from './services.js';
 import { maintenance, backupEntities } from './maintenance.js';
@@ -16,7 +15,6 @@ export const VIEWS = [
   { key: 'performance', build: (ctx) => performance(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'network', build: (ctx) => network(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'wifi', build: (ctx) => wifi(ctx.m, ctx.t, offeredBy(ctx.hass)) },
-  { key: 'firewall', build: (ctx) => firewall(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'storage', build: (ctx) => storage(ctx.m, ctx.t) },
   { key: 'services', build: (ctx) => services(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'maintenance', build: (ctx) => maintenance(ctx.m, ctx.t, backupEntities(ctx.hass)) },
