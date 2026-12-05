@@ -14,7 +14,7 @@ const FIVE = [
 const TWO = 'interface=wlp11s0\nhw_mode=g\nchannel=6\nssid=home\n';
 
 /** A host whose radio follows the file on each restart, unless `follows` says otherwise. */
-function host(follows: (file: string) => boolean = () => true) {
+function host(follows: (file: string) => boolean = () => true, iwPhy = IW.replace(/DFS state: usable/g, 'DFS state: available')) {
   const files = new Map([['/2.4', TWO], ['/5', FIVE]]);
   let running = configuredRadio(FIVE)!;
   const reports: string[] = [];
@@ -26,7 +26,7 @@ function host(follows: (file: string) => boolean = () => true) {
       if (follows(file)) running = configuredRadio(file)!;
       return { ok: true, detail: 'restarted' };
     },
-    iw: async (args) => (args[0] === 'phy' ? IW.replace(/DFS state: usable/g, 'DFS state: available')
+    iw: async (args) => (args[0] === 'phy' ? iwPhy
       : `Interface wlp10s0\n\twiphy 1\n\tchannel ${running.channel} (5180 MHz), width: ${running.width} MHz\n`),
     sleep: async () => undefined,
     report: async (m) => { reports.push(m); },
@@ -59,6 +59,25 @@ describe('changing the 5 GHz radio', () => {
     expect(files.get('/5')).toBe(FIVE);
     expect(running()).toEqual({ channel: 36, width: 80 });
     expect(reports.some((r) => r.includes('restoring the previous settings'))).toBe(true);
+  });
+
+  it('counts a 160 MHz change on 36 once its radar channels (52-64) are listened, not 36 itself', async () => {
+    const { h } = host();
+    expect(await changeRadio(h, ['/5'], { band: '5', channel: 36, width: 160 })).toMatchObject({ ok: true });
+    // With the radar channels still listening, it never counts, and the old settings come back.
+    const waiting = host(() => true, IW);
+    expect(await changeRadio(waiting.h, ['/5'], { band: '5', channel: 36, width: 160 }))
+      .toMatchObject({ ok: false, failed: 'apply', rolledBack: true, detail: 'channel 36, radar listen not over' });
+  });
+
+  it('still puts the previous file back when the host fails after the first write', async () => {
+    const t = host();
+    const restart = t.h.restart;
+    let calls = 0;
+    t.h.restart = async () => { calls += 1; if (calls === 1) throw new Error('systemctl vanished'); return restart(); };
+    const result = await changeRadio(t.h, ['/5'], { band: '5', channel: 44, width: 80 });
+    expect(result).toMatchObject({ ok: false, failed: 'apply', detail: 'systemctl vanished', rolledBack: true });
+    expect(t.files.get('/5')).toBe(FIVE);
   });
 
   it('never changes the 2.4 GHz radio', async () => {

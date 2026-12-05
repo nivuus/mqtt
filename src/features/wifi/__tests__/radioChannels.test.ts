@@ -52,13 +52,29 @@ describe('the channels iw lists', () => {
 
   it('marks a block touching a radar channel as listening first', () => {
     const options = radioOptions(channels, VHT);
-    expect(options.find((o) => o.channel === 36 && o.width === 80)).toEqual({ channel: 36, width: 80, dfs: false, cacSeconds: 0 });
+    expect(options.find((o) => o.channel === 36 && o.width === 80)).toEqual({ channel: 36, width: 80, dfs: false, cacSeconds: 0, radarChannels: [] });
     // 36 at 160 MHz spans 36-64, half of it radar channels.
-    expect(options.find((o) => o.channel === 36 && o.width === 160)).toEqual({ channel: 36, width: 160, dfs: true, cacSeconds: 60 });
+    expect(options.find((o) => o.channel === 36 && o.width === 160)).toEqual({ channel: 36, width: 160, dfs: true, cacSeconds: 60, radarChannels: [52, 56, 60, 64] });
   });
 
   it('offers 160 MHz only when the radio says it can', () => {
     expect(radioOptions(channels, '[RXLDPC][SHORT-GI-80]').some((o) => o.width === 160)).toBe(false);
+  });
+});
+
+describe('the 40 MHz pair hostapd accepts', () => {
+  // hostapd 2.10 src/common/hw_features_common.c, allowed_ht40_channel_pair(): the low channel of a pair.
+  const ALLOWED = [36, 44, 52, 60, 100, 108, 116, 124, 132, 140, 149, 157, 165, 173, 184, 192];
+
+  it('is written for every offered option wider than 20 MHz', () => {
+    for (const o of radioOptions(parseChannels(IW), VHT).filter((x) => x.width > 20)) {
+      const out = setRadio(RADIO, { channel: o.channel, width: o.width });
+      const plus = /ht_capab=\[HT40\+\]/.test(out);
+      const low = plus ? o.channel : o.channel - 4;
+      expect({ option: o, low: ALLOWED.includes(low) }).toEqual({ option: o, low: true });
+      // The pair lies inside the block the width names.
+      expect(block(o.channel, o.width).members).toContain(plus ? o.channel + 4 : o.channel - 4);
+    }
   });
 });
 
@@ -109,8 +125,8 @@ describe('the radio lines', () => {
     const bare = 'interface=wlp10s0\nhw_mode=a\nchannel=36\nssid=home\nbss=wlp10s1\nssid=guests\n';
     const out = setRadio(bare, { channel: 44, width: 80 });
     expect(out.indexOf('vht_oper_chwidth=1')).toBeLessThan(out.indexOf('bss=wlp10s1'));
-    // 44 sits above the block's centre (42): its 40 MHz secondary is below.
-    expect(out).toContain('ht_capab=[HT40-]');
+    // 44 is the low channel of its 40 MHz pair (44+48): its secondary is above, whatever the width.
+    expect(out).toContain('ht_capab=[HT40+]');
   });
 });
 

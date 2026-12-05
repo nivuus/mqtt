@@ -146,7 +146,7 @@ export default {
   'section.networksRouted': 'Networks',
   'col.zone': 'Firewall zone',
   'section.technicalInterfaces': 'Other interfaces',
-  'name.broadcast': 'Network name',
+  'name.broadcast': 'Name broadcast',
   'choice.broadcast': 'Broadcast',
   'choice.hidden': 'Hidden',
   'name.isolation': 'Devices on it',

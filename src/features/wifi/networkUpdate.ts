@@ -7,7 +7,9 @@
 import { NetworkConfig, parseNetworkConfig, removeNetwork, updateNetwork } from './hostapdConfigText';
 import { NetworkProblem, SecurityType, networkConfigProblem, networkProblemText } from './securityProfiles';
 import { ApplyMode } from './hostapdService';
-import { Band, BANDS, appendNetwork, networkSection, radioBand, setNetworkFlags } from './networkSettings';
+import {
+  Band, BANDS, appendNetwork, bssInterface, dropSteeringTo, networkSection, radioBand, setNetworkFlags,
+} from './networkSettings';
 import { NetworkChanges, WifiFailure } from './wifiChanges';
 
 /** What hostapd reads of a network in one file. */
@@ -54,6 +56,8 @@ export function planNetworkUpdate(
 
   const flags = { hidden: changes.hidden, isolated: changes.isolated };
   const updated = new Map<string, string>();
+  // Files whose BSS list or steering changed: they change whatever the network reads like.
+  const structural = new Set<string>();
   for (const f of files.filter((x) => network.configFiles.includes(x.path))) {
     let text = updateNetwork(f.content, network.ssid, ssid, password, securityType);
     if (flags.hidden !== undefined || flags.isolated !== undefined) text = setNetworkFlags(text, ssid, flags);
@@ -62,15 +66,34 @@ export function planNetworkUpdate(
   if (moves) {
     const source = [...updated.values()][0];
     const settings = networkSection(source, ssid);
+    const removed: string[] = [];
     for (const f of files) {
       const band = radioBand(f.content);
       const has = network.configFiles.includes(f.path);
-      if (band && wanted.includes(band) && !has) updated.set(f.path, appendNetwork(f.content, settings));
-      if (band && !wanted.includes(band) && has) updated.set(f.path, removeNetwork(updated.get(f.path)!, ssid));
+      if (band && wanted.includes(band) && !has) {
+        updated.set(f.path, appendNetwork(f.content, settings));
+        structural.add(f.path);
+      }
+      if (band && !wanted.includes(band) && has) {
+        structural.add(f.path);
+        const iface = bssInterface(updated.get(f.path)!, ssid);
+        if (iface) removed.push(iface);
+        updated.set(f.path, removeNetwork(updated.get(f.path)!, ssid));
+      }
+    }
+    // Band steering that names a removed interface goes with it (2.4 GHz sections name the 5 GHz BSS).
+    for (const f of files) {
+      let text = updated.get(f.path) ?? f.content;
+      for (const iface of removed) text = dropSteeringTo(text, iface);
+      if (text !== (updated.get(f.path) ?? f.content)) {
+        updated.set(f.path, text);
+        structural.add(f.path);
+      }
     }
   }
   // A file changes when hostapd would read the network differently, not when a line moved.
   const contents = new Map([...updated].filter(([path, text]) => {
+    if (structural.has(path)) return true;
     const before = parseNetworkConfig(files.find((f) => f.path === path)!.content, path).get(network.ssid);
     const now = parseNetworkConfig(text, path).get(ssid);
     return !before || !now || READ_BACK.some((key) => before[key] !== now[key]);

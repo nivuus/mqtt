@@ -9,7 +9,11 @@ const radio = (iface: string, mode: string) => [
   `bss=${iface}1`, 'ssid=guests', 'bridge=publicBridge', 'ap_isolate=1',
   'wpa=2', 'wpa_key_mgmt=WPA-PSK', 'wpa_passphrase=guest-secret', '',
 ].join('\n');
-const FILES: RadioFile[] = [{ path: '/2.4', content: radio('wlp11s', 'g') }, { path: '/5', content: radio('wlp10s', 'a') }];
+// As on the server, the 2.4 GHz guest section steers clients seen on the 5 GHz guest BSS.
+const FILES: RadioFile[] = [
+  { path: '/2.4', content: radio('wlp11s', 'g').replace('ap_isolate=1', 'ap_isolate=1\nno_probe_resp_if_seen_on=wlp10s1') },
+  { path: '/5', content: radio('wlp10s', 'a') },
+];
 
 /** The networks as the manager merges them across files. */
 function networks(files: RadioFile[]) {
@@ -49,6 +53,18 @@ describe('planning a change to one network', () => {
     const back = networks(after(new Map([...off.contents, ...on.contents])));
     expect(back.get('guests')).toMatchObject({ isolated: true, password: 'guest-secret', bridge: 'publicBridge' });
     expect(back.get('guests')!.configFiles.sort()).toEqual(['/2.4', '/5']);
+  });
+
+  it('never copies band steering, and drops the steering to a BSS it removes', () => {
+    const off5 = planNetworkUpdate(FILES, networks(FILES).get('guests')!, { bands: ['2.4'] }, taken);
+    if (!off5.ok) throw new Error(off5.failed);
+    expect(off5.contents.get('/2.4')).not.toContain('no_probe_resp_if_seen_on');
+    const off24 = planNetworkUpdate(FILES, networks(FILES).get('guests')!, { bands: ['5'] }, taken);
+    if (!off24.ok) throw new Error(off24.failed);
+    const without = after(off24.contents);
+    const back = planNetworkUpdate(without, networks(without).get('guests')!, { bands: ['2.4', '5'] }, taken);
+    if (!back.ok) throw new Error(back.failed);
+    expect(back.contents.get('/2.4')).not.toContain('no_probe_resp_if_seen_on');
   });
 
   it('keeps a radio main network on its radio', () => {

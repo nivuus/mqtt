@@ -19,7 +19,13 @@ What `admin.wifi_update` and `admin.wifi_radio` change, and what each costs the 
   isolates every port (`/usr/local/sbin/nivuus-wifi-post`, installer), so guests on different
   bands never reach each other, whatever this flag says.
 - A network is put on a radio by copying its section from the other radio: policy, security
-  and flags. `bss`, `bssid`, `interface` and `driver` are never copied; hostapd picks the BSSID.
+  and flags. `bss`, `bssid`, `interface`, `driver` and `no_probe_resp_if_seen_on` are never
+  copied; hostapd picks the BSSID. `no_probe_resp_if_seen_on` (band steering, on the 2.4 GHz
+  sections only) names the other radio's BSS: when that BSS is removed, the line goes too,
+  and putting the network back on both bands does **not** restore it (steering lost until
+  the line is written by hand).
+- `nivuus-wifi-post` (installer) skips a network on one band only for its 802.11k neighbor
+  reports (`len(group) < 2`), and isolates every port of the guest bridge, new ones included.
 - A radio's main network (its first section) never leaves its radio.
 - The band of a file comes from its `hw_mode` (`a` = 5 GHz), never from the file name.
 - The whole change is planned on every file before any is written (`networkUpdate.ts`).
@@ -41,13 +47,18 @@ What `admin.wifi_update` and `admin.wifi_radio` change, and what each costs the 
   160 MHz is offered only when `vht_capab` lists `[VHT160]` or `[VHT160-80PLUS80]`.
 - The lines written are `channel`, `vht_oper_chwidth` (0, 1 or 2), `vht_oper_centr_freq_seg0_idx`
   (the block's centre, or the channel itself at 20 MHz, as hostapd's
-  `hw_features_common.c` requires), and the `[HT40+]`/`[HT40-]` side in `ht_capab`.
-  The test checks that 36 at 80 MHz writes back the server file unchanged.
+  `hw_features_common.c` requires), and the `[HT40+]`/`[HT40-]` side in `ht_capab`. The side
+  comes from the channel's own 40 MHz pair (36+40, 44+48...), at every width: hostapd only
+  accepts pairs starting on 36, 44, 52... (`allowed_ht40_channel_pair`); a test writes every
+  offered option and checks its pair against that list. 36 at 80 MHz writes back the server
+  file unchanged.
 - One hostapd process runs both radios, so a bad 5 GHz file takes the 2.4 GHz network down
   too. The change counts only once `iw dev <iface> info` shows the requested channel and
-  width, and, on a radar channel, once `iw` lists it as `DFS state: available`. The wait is
-  30 s plus the radar listen (60 s here). Otherwise the previous file is written back and
-  hostapd restarted on it; the answer says `rolledBack`.
+  width, and, when the block holds radar channels, once `iw` lists **each of them** as
+  `DFS state: available` (at 160 MHz on 36 they are 52-64; 36 itself has no DFS state). The
+  wait is 30 s plus the radar listen (60 s here). Otherwise, or on any error after the first
+  write, the previous file is written back and hostapd restarted on it; the answer says
+  `rolledBack`.
 - Published: the `radio_5ghz` sensor. Its state is the live channel; its attributes are
   `width`, `setting`, `configured`, `options` and `radar` (as `"<channel>/<width>"`), and
   `radar_listen_s`.

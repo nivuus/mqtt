@@ -80,6 +80,7 @@ export interface RadioOption {
   width: Width;
   dfs: boolean; // some channel of the block needs radar detection
   cacSeconds: number; // the longest listen before the radio transmits
+  radarChannels: number[]; // the block's channels that must be listened to first
 }
 
 /** A channel an access point may use: enabled, and if "No IR", only because it listens for radar first. */
@@ -97,8 +98,11 @@ export function radioOptions(channels: Channel[], vhtCapab: string): RadioOption
       const all = members.map((n) => byNumber.get(n));
       if (!all.every(usable)) continue;
       if (!c.widths.has(IW_WIDTH[width](c.number, centre))) continue;
-      const dfs = all.some((m) => m!.radar);
-      options.push({ channel: c.number, width, dfs, cacSeconds: Math.max(...all.map((m) => m!.cacMs)) / 1000 });
+      const radarChannels = all.filter((m) => m!.radar).map((m) => m!.number);
+      options.push({
+        channel: c.number, width, dfs: radarChannels.length > 0, radarChannels,
+        cacSeconds: Math.max(...all.map((m) => m!.cacMs)) / 1000,
+      });
     }
   }
   return options;
@@ -126,6 +130,9 @@ export function configuredRadio(content: string): RadioSetting | undefined {
 export function setRadio(content: string, setting: RadioSetting): string {
   const { channel, width } = setting;
   const { centre } = block(channel, width);
+  // The 40 MHz secondary is the other half of the channel's own 40 MHz pair (36+40, 44+48...),
+  // whatever the total width: hostapd refuses any other pair (hw_features_common.c).
+  const pair = block(channel, 40).centre;
   const lines = content.split('\n');
   const first = sections(lines)[0];
   const values: Record<string, string> = {
@@ -133,7 +140,7 @@ export function setRadio(content: string, setting: RadioSetting): string {
     vht_oper_chwidth: width === 160 ? '2' : width === 80 ? '1' : '0',
     vht_oper_centr_freq_seg0_idx: String(centre),
   };
-  const side = width === 20 ? '' : channel < centre ? '[HT40+]' : '[HT40-]';
+  const side = width === 20 ? '' : channel < pair ? '[HT40+]' : '[HT40-]';
   const seen = new Set<string>();
   const out = lines.map((line, i) => {
     if (i < first.start || i >= first.end) return line;

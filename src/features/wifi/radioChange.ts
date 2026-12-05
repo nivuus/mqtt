@@ -79,7 +79,7 @@ export function radioAttributes(radio: RadioState): Record<string, unknown> {
 }
 
 /** Waits until the radio runs `setting` (past its radar listen); why not, when it never does. */
-async function reach(host: RadioHost, iface: string, setting: RadioSetting, dfs: boolean, budgetMs: number): Promise<string | null> {
+async function reach(host: RadioHost, iface: string, setting: RadioSetting, radar: number[], budgetMs: number): Promise<string | null> {
   let seen = 'no channel';
   for (let waited = 0; waited <= budgetMs; waited += POLL_MS) {
     const info = await host.iw(['dev', iface, 'info']).catch((e: Error) => `error: ${e.message}`);
@@ -87,8 +87,11 @@ async function reach(host: RadioHost, iface: string, setting: RadioSetting, dfs:
     seen = live ? `channel ${live.channel} at ${live.width} MHz` : 'no channel';
     if (live && live.channel === setting.channel && live.width === setting.width) {
       const phy = phyOf(info);
-      if (!dfs) return null;
-      if (phy && dfsAvailable(await host.iw(['phy', phy, 'channels']), setting.channel)) return null;
+      if (radar.length === 0) return null;
+      // Every radar channel of the block, not only the primary: at 160 MHz on 36 the radar
+      // channels are 52-64, and 36 itself never shows a DFS state.
+      const channels = phy ? await host.iw(['phy', phy, 'channels']).catch(() => '') : '';
+      if (radar.every((c) => dfsAvailable(channels, c))) return null;
       seen = `channel ${live.channel}, radar listen not over`;
     }
     await host.sleep(POLL_MS);
@@ -116,12 +119,18 @@ export async function changeRadio(host: RadioHost, paths: string[], request: Rad
   const previous = state.configured;
   if (previous && previous.channel === setting.channel && previous.width === setting.width) return refused('no-change');
 
-  await host.write(path, setRadio(before, setting));
-  await host.report(`5 GHz radio: channel ${setting.channel} at ${setting.width} MHz, restarting hostapd...`);
-  const restarted = await host.restart();
-  const missed = restarted.ok
-    ? await reach(host, state.iface, setting, option.dfs, BRING_UP_MS + option.cacSeconds * 1000)
-    : restarted.detail;
+  // From the first write on, any failure ends in the previous file being put back.
+  let missed: string | null;
+  try {
+    await host.write(path, setRadio(before, setting));
+    await host.report(`5 GHz radio: channel ${setting.channel} at ${setting.width} MHz, restarting hostapd...`);
+    const restarted = await host.restart();
+    missed = restarted.ok
+      ? await reach(host, state.iface, setting, option.radarChannels, BRING_UP_MS + option.cacSeconds * 1000)
+      : restarted.detail;
+  } catch (error: any) {
+    missed = String(error?.message ?? error);
+  }
   if (missed === null) {
     await host.report(`5 GHz radio: on channel ${setting.channel} at ${setting.width} MHz`);
     return { ok: true, action: 'radio', ssid: '', applied: 'restart' };
@@ -129,16 +138,21 @@ export async function changeRadio(host: RadioHost, paths: string[], request: Rad
 
   // Not reached: the previous file goes back, so this boot and the next keep a working Wi-Fi.
   await host.report(`5 GHz radio did not reach channel ${setting.channel} (${missed}): restoring the previous settings...`);
-  await host.write(path, before);
-  const back = await host.restart();
   const old = previous ?? setting;
   const oldOption = state.options.find((o) => o.channel === old.channel && o.width === old.width);
-  const backMissed = back.ok
-    ? await reach(host, state.iface, old, Boolean(oldOption?.dfs), BRING_UP_MS + (oldOption?.cacSeconds ?? 0) * 1000)
-    : back.detail;
+  let backMissed: string | null;
+  try {
+    await host.write(path, before);
+    const back = await host.restart();
+    backMissed = back.ok
+      ? await reach(host, state.iface, old, oldOption?.radarChannels ?? [], BRING_UP_MS + (oldOption?.cacSeconds ?? 0) * 1000)
+      : back.detail;
+  } catch (error: any) {
+    backMissed = String(error?.message ?? error);
+  }
   const rolledBack = backMissed === null;
   await host.report(rolledBack
     ? `5 GHz radio: previous settings restored (channel ${old.channel} at ${old.width} MHz)`
-    : `5 GHz radio: previous settings written back but not running (${backMissed})`);
+    : `5 GHz radio: previous settings NOT running (${backMissed})`);
   return { ok: false, action: 'radio', ssid: '', failed: 'apply', detail: missed, rolledBack };
 }

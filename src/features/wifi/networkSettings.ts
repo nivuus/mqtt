@@ -65,8 +65,25 @@ export function setNetworkFlags(content: string, ssid: string, flags: NetworkFla
 /**
  * The keys of a BSS section that belong to the radio or to that one interface: never
  * copied when the network is added to another radio. hostapd picks a free BSSID itself.
+ * `no_probe_resp_if_seen_on` names an interface of the OTHER radio (band steering, set on
+ * the 2.4 GHz sections only): copied, it would point a radio at itself.
  */
-const RADIO_ONLY_KEYS = new Set(['bss', 'bssid', 'interface', 'driver']);
+const RADIO_ONLY_KEYS = new Set(['bss', 'bssid', 'interface', 'driver', 'no_probe_resp_if_seen_on']);
+
+/** The interface of `ssid`'s BSS in this file: its `bss=` name, or the radio's own for a main network. */
+export function bssInterface(content: string, ssid: string): string | undefined {
+  const lines = content.split('\n');
+  const target = sectionOfSsid(lines, ssid);
+  if (!target) return undefined;
+  return sectionValue(lines, target, target.primary ? 'interface' : 'bss');
+}
+
+/** Removes every `no_probe_resp_if_seen_on=<iface>` line: the interface it steers to is gone. */
+export function dropSteeringTo(content: string, iface: string): string {
+  return content.split('\n')
+    .filter((line) => !(keyOf(line) === 'no_probe_resp_if_seen_on' && line.substring(line.indexOf('=') + 1).trim() === iface))
+    .join('\n');
+}
 
 /** The settings of `ssid`'s section, in file order, without what belongs to its radio. */
 export function networkSection(content: string, ssid: string): string[] {

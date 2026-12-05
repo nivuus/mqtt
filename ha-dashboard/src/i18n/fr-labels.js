@@ -146,7 +146,7 @@ export default {
   'section.networksRouted': 'Réseaux',
   'col.zone': 'Zone du pare-feu',
   'section.technicalInterfaces': 'Autres interfaces',
-  'name.broadcast': 'Nom du réseau',
+  'name.broadcast': 'Diffusion du nom',
   'choice.broadcast': 'Diffusé',
   'choice.hidden': 'Masqué',
   'name.isolation': 'Appareils entre eux',
