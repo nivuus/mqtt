@@ -23,6 +23,7 @@ const MAIN_SECTION = [
   'ctrl_interface=/var/run/hostapd',
   'channel=6',
   'ssid=Home',
+  'bssid=02:00:00:00:00:01',
   'auth_algs=1',
   'wpa=2',
   'wpa_key_mgmt=WPA-PSK',
@@ -32,6 +33,7 @@ const MAIN_SECTION = [
 
 const GUEST_SECTION = [
   'bss=wlan1',
+  'bssid=02:00:00:00:00:02',
   'ssid=Guest',
   'bridge=publicBridge',
   'ap_isolate=1',
@@ -71,7 +73,7 @@ describe('wifi.add_network', () => {
     const written = host.files.get(RADIO_24)!;
     expect(mainSectionOf(written)).toBe(MAIN_SECTION);
     expect(written).toContain(GUEST_SECTION);
-    expect(written).toMatch(/\nbss=wlan2\nssid=Office\n/);
+    expect(written).toMatch(/\nbss=wlan2\nbssid=02:00:00:00:00:03\nssid=Office\n/);
     expect(written).toContain('wpa_passphrase=office-pass-1');
     expect(host.files.get(RADIO_5)).toBe(FIXTURE_5);
     // A new BSS is a new virtual interface: only a restart creates it.

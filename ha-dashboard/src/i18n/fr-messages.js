@@ -37,7 +37,7 @@ export default {
   'confirm.serviceRestart': 'Redémarrer {service} ? Il s’arrête quelques secondes.',
   'confirm.wifiReload': 'Recharger hostapd ? Tous les clients Wi-Fi se reconnectent (environ 25 s).',
   'confirm.wifiRestart': 'Redémarrer hostapd ? Le Wi-Fi est coupé environ 15 s.',
-  'confirm.wifiApply': 'Appliquer les changements ? Tous les clients Wi-Fi se reconnectent (environ 25 s).',
+  'confirm.wifiApply': 'Appliquer les changements ? Tous les clients Wi-Fi se reconnectent (environ 25 s ; un changement de bandes redémarre le point d’accès). Un appareil peut ne pas retrouver seul un réseau masqué.',
   'confirm.wifiDelete': 'Supprimer le réseau {ssid} ? Le Wi-Fi est coupé environ 15 s.',
   'confirm.wifiAdd': 'Ajouter ce réseau ? Le Wi-Fi est coupé environ 15 s.',
   'confirm.firewallRestart': 'Redémarrer firewalld ? Le filtrage change pendant quelques secondes.',
@@ -59,4 +59,6 @@ export default {
   'col.protocol': 'Protocole',
   'empty.devices': 'Aucun appareil vu sur ce réseau.',
   'col.fixed': 'Fixe',
+  'confirm.wifiRadio': 'Changer le canal de la radio 5 GHz ? Le point d’accès redémarre : tous les appareils Wi-Fi, sur les deux bandes, sont coupés environ 15 s, et plus d’une minute sur un canal radar. Si la radio n’y parvient pas, l’ancien réglage est remis.',
+  'help.wifiRadio': 'Le 2,4 GHz reste sur le canal 6 en 20 MHz, à l’écart de Zigbee et Thread. Sur un canal radar, la radio écoute d’abord {s} s, et peut changer de canal seule si un radar apparaît.',
 };

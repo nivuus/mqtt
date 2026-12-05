@@ -38,7 +38,7 @@ server dashboard from the entities this agent publishes. It replaced, on
 | `src/i18n/` | English source, French; other languages fall back to English labels |
 | `src/table-card.js` | Settings-style sortable table |
 | `src/cpu-cores-card.js` | The custom core grid |
-| `src/edit/form-card.js` | Edit form bound to text/select entities (Wi-Fi networks, PPPoE) |
+| `src/edit/form-card.js` | Edit form bound to text/select entities, or to choices read from a sensor attribute (Wi-Fi networks and 5 GHz radio, PPPoE) |
 | `src/edit/zone-card.js` | Firewall zone editor: rules with Delete, Add form, agent's rule command |
 | `src/edit/devices-card.js` | The devices of one network (Network page), with Fix / Edit / Release on each line where fixed addresses exist |
 | `src/edit/reservations.js` | Pure: device rows merged with the agent's fixed addresses, payloads, worded refusals |

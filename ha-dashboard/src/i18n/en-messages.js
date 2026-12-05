@@ -37,7 +37,7 @@ export default {
   'confirm.serviceRestart': 'Restart {service}? It stops for a few seconds.',
   'confirm.wifiReload': 'Reload hostapd? Every Wi-Fi client reconnects (about 25 s).',
   'confirm.wifiRestart': 'Restart hostapd? Wi-Fi is down for about 15 s.',
-  'confirm.wifiApply': 'Apply the changes? Every Wi-Fi client reconnects (about 25 s).',
+  'confirm.wifiApply': 'Apply the changes? Every Wi-Fi client reconnects (about 25 s; a change of bands restarts the access point). A device may not find a hidden network again by itself.',
   'confirm.wifiDelete': 'Delete the network {ssid}? Wi-Fi is down for about 15 s.',
   'confirm.wifiAdd': 'Add this network? Wi-Fi is down for about 15 s.',
   'confirm.firewallRestart': 'Restart firewalld? The network is filtered differently for a few seconds.',
@@ -59,4 +59,6 @@ export default {
   'col.protocol': 'Protocol',
   'empty.devices': 'No device seen on this network.',
   'col.fixed': 'Fixed',
+  'confirm.wifiRadio': 'Change the 5 GHz radio’s channel? The access point restarts: every Wi-Fi device, on both bands, is cut for about 15 s, and over a minute on a radar channel. If the radio does not get there, the previous settings are put back.',
+  'help.wifiRadio': '2.4 GHz stays on channel 6 at 20 MHz, clear of Zigbee and Thread. On a radar channel the radio first listens for {s} s, and may move by itself if a radar shows up.',
 };

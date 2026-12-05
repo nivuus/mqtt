@@ -6,7 +6,7 @@ import { SecurityType } from '../securityProfiles';
 
 const net = (over: Partial<NetworkConfig> = {}): NetworkConfig => ({
   ssid: 'guests', password: 'g', securityType: 'WPA2-PSK', configFiles: ['/etc/hostapd/2.4Ghz.conf'],
-  isPrimary: false, bridge: 'publicBridge', hidden: false, ...over,
+  isPrimary: false, bridge: 'publicBridge', hidden: false, isolated: true, ...over,
 });
 
 describe('guestJoinInfo', () => {

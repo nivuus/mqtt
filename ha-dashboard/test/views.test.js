@@ -85,7 +85,9 @@ test('every edit form saves through an admin-only action, with a confirmation an
       }
       assert.ok(node.submit.service || node.fields.every((f) => f.service), `${node.title}: Save calls nothing`);
       for (const f of node.fields) {
-        assert.match(f.entity, /^(text|select)\./, `${f.entity} is not an input`);
+        // An input, or a choice read from a read-only sensor's attribute (form-card.js).
+        if (f.attribute) assert.ok(f.entity.startsWith('sensor.') && f.choices.length > 1, `${f.entity}: a choice field without choices`);
+        else assert.match(f.entity, /^(text|select)\./, `${f.entity} is not an input`);
         assert.ok(f.key, `${f.entity} has no place in the action's data`);
         if (f.service) actions.add(f.service.name);
       }

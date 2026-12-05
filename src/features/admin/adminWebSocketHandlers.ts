@@ -24,13 +24,14 @@ import { HostapdManager } from '../wifi/HostapdManager';
 import { PppoeCredentials } from '../network/PppoeCredentials';
 import { DhcpReservations } from '../network/DhcpReservationsFeature';
 import { NetworkChanges } from '../wifi/wifiChanges';
-import { malformed, malformedField, unavailable } from './adminAnswers';
+import { BANDS, Band } from '../wifi/networkSettings';
+import { malformed, malformedField, malformedFlag, malformedNumber, unavailable } from './adminAnswers';
 import { createAdminHostHandlers, hostFeaturesOf } from './adminHostHandlers';
 
 /** What the handlers need from the features; an absent one is not enabled on this agent. */
 export interface AdminFeatures {
   firewall?: Pick<FirewallManager, 'changeRule' | 'changeInterfaceZone'>;
-  wifi?: Pick<HostapdManager, 'createNetwork' | 'updateNetwork' | 'deleteNetwork'>;
+  wifi?: Pick<HostapdManager, 'createNetwork' | 'updateNetwork' | 'deleteNetwork' | 'changeRadio'>;
   pppoe?: Pick<PppoeCredentials, 'changeCredentials'>;
   dhcp?: Pick<DhcpReservations, 'reserve' | 'release'>;
 }
@@ -58,17 +59,32 @@ export function createAdminHandlers({ firewall, wifi, pppoe, dhcp }: AdminFeatur
       });
     },
 
-    // { ssid, new_ssid?, password?, security? } -- only what changes; an empty password keeps the stored one.
+    // { ssid, new_ssid?, password?, security?, hidden?, isolated?, bands? } -- only what changes;
+    // an empty password keeps the stored one; bands is a list of '2.4' and '5'.
     wifi_update: async (params) => {
       if (!wifi) return unavailable('hostapd_manager');
-      const bad = malformedField(params, ['ssid'], ['new_ssid', 'password', 'security']);
+      const bad = malformedField(params, ['ssid'], ['new_ssid', 'password', 'security'])
+        ?? malformedFlag(params, ['hidden', 'isolated'])
+        ?? (params.bands !== undefined && !(Array.isArray(params.bands) && params.bands.every((b) => BANDS.includes(b as Band)))
+          ? 'bands' : null);
       if (bad) return malformed(bad);
       const changes: NetworkChanges = {
         ...(params.new_ssid !== undefined && { ssid: params.new_ssid as string }),
         ...(params.password !== undefined && { password: params.password as string }),
         ...(params.security !== undefined && { securityType: params.security as string }),
+        ...(params.hidden !== undefined && { hidden: params.hidden as boolean }),
+        ...(params.isolated !== undefined && { isolated: params.isolated as boolean }),
+        ...(params.bands !== undefined && { bands: params.bands as Band[] }),
       };
       return wifi.updateNetwork(params.ssid as string, changes);
+    },
+
+    // { band, channel, width } -- the 5 GHz radio only; it comes back if hostapd never gets there.
+    wifi_radio: async (params) => {
+      if (!wifi) return unavailable('hostapd_manager');
+      const bad = malformedField(params, ['band']) ?? malformedNumber(params, ['channel', 'width']);
+      if (bad) return malformed(bad);
+      return wifi.changeRadio({ band: params.band as string, channel: params.channel as number, width: params.width as number });
     },
 
     // { ssid }

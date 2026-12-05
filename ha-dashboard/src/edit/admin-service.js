@@ -87,20 +87,34 @@ export function errorText(t, hass, err) {
  */
 export function plannedCalls(config, values, dirty, stateOf) {
   const { mode = 'edit', fields, submit } = config;
-  const value = (f) => values[f.entity] ?? '';
+  // A choice field sends the value of the chosen choice (a boolean, a list), not its key.
+  const value = (f) => (f.choices ? f.choices.find((c) => c.key === values[fieldId(f)])?.value : values[fieldId(f)] ?? '');
   if (submit.service) return [{ service: submit.service, data: { ...actionData(submit, stateOf), ...fieldData() } }];
-  return fields.filter((f) => f.service && dirty.has(f.entity))
+  return fields.filter((f) => f.service && dirty.has(fieldId(f)))
     .map((f) => ({ service: f.service.name, data: { ...f.service.data, [f.key]: value(f) } }));
 
   function fieldData() {
     const data = {};
     for (const f of fields) {
-      if (!f.key || (mode === 'edit' && !f.always && !dirty.has(f.entity))) continue;
+      if (!f.key || (mode === 'edit' && !f.always && !dirty.has(fieldId(f)))) continue;
       if (f.omitEmpty && value(f) === '') continue;
-      data[f.key] = value(f);
+      if (value(f) === undefined) continue;
+      // A spread field holds several values (a channel and its width): each goes under its own key.
+      if (f.spread) Object.assign(data, value(f));
+      else data[f.key] = value(f);
     }
     return data;
   }
+}
+
+/** A field's key in the form's values: its entity, or its entity and the attribute it reads. */
+export const fieldId = (f) => (f.attribute ? `${f.entity}#${f.attribute}` : f.entity);
+
+/** The choice whose value is what the attribute holds now ('' when none is). */
+export function choiceOf(f, attributes) {
+  const now = JSON.stringify(attributes?.[f.attribute]);
+  // `is`: what the attribute holds for this choice, when it is not the value sent.
+  return f.choices.find((c) => JSON.stringify(c.is ?? c.value) === now)?.key ?? '';
 }
 
 /** The fixed part of an action's data: literals, then entity states read when the call is made. */

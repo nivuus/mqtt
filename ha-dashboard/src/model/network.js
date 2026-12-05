@@ -116,6 +116,22 @@ export function firewall(q, ifaces) {
   };
 }
 
+/**
+ * The 5 GHz radio sensor (radioChange.ts): state = the live channel; attributes = what it
+ * runs (`setting`), what its file says (`configured`) and every `<channel>/<width>` it can
+ * take, those behind a radar listen apart. Undefined when the agent publishes none.
+ */
+function radio5(q, entity) {
+  const options = q.attr(entity, 'options');
+  if (!entity || !Array.isArray(options)) return undefined;
+  return {
+    entity, options,
+    radar: q.attr(entity, 'radar') ?? [],
+    listen: q.attr(entity, 'radar_listen_s') ?? 0,
+    setting: q.attr(entity, 'setting'),
+  };
+}
+
 export function wifi(q) {
   const HM = 'hostapd_manager';
   const summary = q.id(`${HM}_ssids_summary`);
@@ -134,6 +150,8 @@ export function wifi(q) {
         delete: q.id(`${HM}_network_${n}_delete`),
         label: ssid,
         bridge: listed.find((l) => l.name === ssid)?.bridge,
+        // A radio's main network never leaves its radio (published by the agent since its bands setting).
+        main: q.attr(q.id(`${HM}_network_${n}_status`), 'main'),
       };
     })
     .sort((a, b) => a.n - b.n);
@@ -141,6 +159,7 @@ export function wifi(q) {
     summary,
     networks,
     lastAction: q.id(`${HM}_last_action`),
+    radio: radio5(q, q.id(`${HM}_radio_5ghz`)),
     // Bridges a new network can join, as the agent offers them.
     bridgeOptions: q.attr(q.id(`${HM}_new_bridge_select`), 'options') ?? [],
     newNetwork: {

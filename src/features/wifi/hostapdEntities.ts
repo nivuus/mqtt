@@ -3,6 +3,7 @@
 // Home Assistant entities of the Wi-Fi feature: what each one is, never how it is sent.
 
 import { SECURITY_TYPES } from './securityProfiles';
+import { Band } from './networkSettings';
 
 export interface EntitySpec {
   component: 'sensor' | 'text' | 'select' | 'button';
@@ -62,16 +63,25 @@ export function networkEntities(feature: string, topic: Topic, id: number, ssid:
     { component: 'button', objectId: `network_${id}_delete`, payload: {
       name: name('Delete'), command_topic: t('command/delete'), payload_press: 'DELETE',
       icon: 'mdi:delete', entity_category: 'config' } },
+    // Its attributes say how the network is set: hidden, isolated, bands, main network of a radio.
     { component: 'sensor', objectId: `network_${id}_status`, payload: {
-      name: name('Status'), state_topic: t('status/state'), icon: 'mdi:information',
-      entity_category: 'diagnostic' } },
+      name: name('Status'), state_topic: t('status/state'), json_attributes_topic: t('status/attributes'),
+      icon: 'mdi:information', entity_category: 'diagnostic' } },
   ];
 }
 
-/** 'Active (2.4+5GHz)' and friends, from the files a network appears in. */
-export function bandsLabel(configFiles: string[]): string {
-  if (configFiles.length > 1) return '2.4+5GHz';
-  return configFiles[0]?.includes('5Ghz') ? '5GHz' : '2.4GHz';
+/** 'Active (2.4+5GHz)' and friends, from the bands a network is on (networkSettings.radioBand). */
+export function bandsLabel(bands: Band[]): string {
+  if (bands.length === 0) return 'no radio';
+  return `${bands.join('+')}GHz`;
+}
+
+/** The 5 GHz radio: the channel it really uses; what it is set to and could use as attributes. */
+export function radioEntity(feature: string, topic: Topic): EntitySpec {
+  const t = (path: string) => topic(`${feature}/${path}`);
+  return { component: 'sensor', objectId: 'radio_5ghz', payload: {
+    name: 'Network WiFi 5 GHz Radio', state_topic: t('radio_5ghz/state'), json_attributes_topic: t('radio_5ghz/attributes'),
+    icon: 'mdi:access-point', entity_category: 'diagnostic' } };
 }
 
 /** The guest network's join data: SSID as state, everything a QR code needs as attributes. */
