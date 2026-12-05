@@ -5,9 +5,11 @@
 // file I/O and hostapd control in hostapdService.
 //
 // Passphrases are write-only: a typed one is staged in memory until Apply or
-// Add, and none is ever published. A retained state is readable by every broker
-// account allowed on this tree and by every Home Assistant account, and stays in
-// the recorder's history.
+// Add, and none is published, except the guest network's join data
+// (publishGuestJoin: topics guest/state and guest/attributes), which is meant to
+// be handed out. A retained state is readable by every broker account allowed
+// on this tree and by every Home Assistant account, and stays in the recorder's
+// history.
 
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
