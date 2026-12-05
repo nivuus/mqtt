@@ -56,6 +56,18 @@ describe('planning a change to one network', () => {
     expect(back.get('guests')!.configFiles.sort()).toEqual(['/2.4', '/5']);
   });
 
+  it('changes only the flag lines when only a flag changes, whatever security profile the file has', () => {
+    const mixed = FILES.map((f) => ({ ...f, content: f.content.replace(/wpa_key_mgmt=WPA-PSK\n(?=rsn|wpa_passphrase=guest)/g, 'wpa_key_mgmt=WPA-PSK SAE\n') }));
+    const plan = planNetworkUpdate(mixed, networks(mixed).get('guests')!, { hidden: true }, taken);
+    if (!plan.ok) throw new Error(plan.failed);
+    for (const f of mixed) {
+      const before = f.content.split('\n');
+      const after_ = plan.contents.get(f.path)!.split('\n');
+      expect(after_.filter((l) => !before.includes(l))).toEqual(['ignore_broadcast_ssid=1']);
+      expect(before.filter((l) => !after_.includes(l))).toEqual([]);
+    }
+  });
+
   it('gives the BSS it adds the next BSSID of that radio, never one copied from the other', () => {
     const off5 = planNetworkUpdate(FILES, networks(FILES).get('guests')!, { bands: ['2.4'] }, taken);
     if (!off5.ok) throw new Error(off5.failed);

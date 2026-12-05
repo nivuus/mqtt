@@ -58,8 +58,12 @@ export function planNetworkUpdate(
   const updated = new Map<string, string>();
   // Files whose BSS list or steering changed: they change whatever the network reads like.
   const structural = new Set<string>();
+  // The security lines are rewritten only when the name, password or security changes: the
+  // profile writes its full set of keys (WPA2/WPA3 adds sae_password), so rewriting them for
+  // a flag would change lines nobody asked to change.
+  const identity = ssid !== network.ssid || password !== network.password || securityType !== network.securityType;
   for (const f of files.filter((x) => network.configFiles.includes(x.path))) {
-    let text = updateNetwork(f.content, network.ssid, ssid, password, securityType);
+    let text = identity ? updateNetwork(f.content, network.ssid, ssid, password, securityType) : f.content;
     if (flags.hidden !== undefined || flags.isolated !== undefined) text = setNetworkFlags(text, ssid, flags);
     updated.set(f.path, text);
   }
