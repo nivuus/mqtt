@@ -1,21 +1,18 @@
-// "Overview": what needs attention first, then the vital signs, as lists and
-// tables in the style of Home Assistant's settings pages.
+// "Overview": what needs attention first, then the vital signs, as lists in
+// the style of Home Assistant's settings pages. Services and VMs have their
+// own tab; a service that is down shows up under "Needs attention".
 
-import { list, row, table, markdown, section, view, when } from '../cards.js';
+import { list, row, markdown, section, view, when } from '../cards.js';
 import { attentionChecks, noneFailing } from './attention.js';
-import { serviceRows, SERVICE_COLUMNS, vmRows, VM_COLUMNS } from './rows.js';
 import { guestVpnState } from './host-actions.js';
+import { COUNT_ROW_TYPE } from '../count-row.js';
 
-export function overview(m, t, offers) {
+export function overview(m, t, nav) {
   const checks = attentionChecks(m, t);
   return view('overview', t('view.overview'), [
     section([attention(checks, t), allFine(checks, t)], { column_span: 2 }),
     section([system(m, t), power(m, t)]),
-    section([network(m, t), updates(m, t)]),
-    section([
-      table(t('section.services'), 'mdi:cogs', SERVICE_COLUMNS(t), serviceRows(m, t, offers)),
-      table(t('section.vms'), 'mdi:monitor', VM_COLUMNS(t), vmRows(m, t, offers)),
-    ], { column_span: 2 }),
+    section([network(m, t), updates(m, t, nav)]),
   ], { max_columns: 2 });
 }
 
@@ -52,13 +49,21 @@ function system(m, t) {
 
 function network(m, t) {
   const uplink = m.wan[0];
+  const v = m.guestVpn;
   return list(t('section.network'), 'mdi:wan', [
     row(uplink?.traffic.down, t('name.download')),
     row(uplink?.traffic.up, t('name.upload')),
     // A state, not a toggle: switching goes through the admin action (host-actions.js).
-    guestVpnState(m.guestVpn, t),
-    row(m.guestVpn.state, t('name.guestVpnState')),
-    ...m.bridges.map((b) => row(b.count, t('name.devicesOn', { bridge: t.bridge(b.name) }), { icon: 'mdi:devices' })),
+    guestVpnState(v, t),
+    // The tunnel only matters while the owner wants the VPN.
+    v.state && (v.enabled
+      ? { type: 'conditional', conditions: [when.state(v.enabled, 'on')], row: row(v.state, t('name.guestVpnState')) }
+      : row(v.state, t('name.guestVpnState'))),
+    // Networks nobody is on say nothing; the Network tab lists them all.
+    ...m.bridges.map((b) => b.count && {
+      type: 'conditional', conditions: [when.above(b.count, 0)],
+      row: row(b.count, t('name.devicesOn', { bridge: t.bridge(b.name) }), { icon: 'mdi:devices' }),
+    }),
   ]);
 }
 
@@ -71,15 +76,14 @@ function power(m, t) {
   ]);
 }
 
-/** Pending updates only; each row opens Home Assistant's install dialog. */
-function updates(m, t) {
+/** How many updates wait, counted live; the Maintenance tab lists and installs them. */
+function updates(m, t, nav) {
   const u = m.updates;
-  const pending = [
-    u.apt && { entity: u.apt, name: t('name.apt') },
-    ...u.containers.map((c) => ({ entity: c.entity, name: c.title })),
-  ].filter(Boolean);
-  return list(t('section.updates'), 'mdi:update', [
-    row(u.count, t('name.pendingPackages')),
-    ...pending.map((r) => ({ type: 'conditional', conditions: [when.state(r.entity, 'on')], row: r })),
-  ]);
+  const entities = [u.apt, ...u.containers.map((c) => c.entity)].filter(Boolean);
+  if (!entities.length) return null;
+  return list(t('section.updates'), 'mdi:update', [{
+    type: COUNT_ROW_TYPE, name: t('name.updates'), icon: 'mdi:package-up', entities, state: 'on',
+    text: { some: t('count.pending'), none: t('count.upToDate') },
+    tap_action: nav('maintenance'),
+  }]);
 }

@@ -40,7 +40,14 @@ export const STYLE = `
   .header h2 { margin: 0; flex: 1; font-family: var(--ha-card-header-font-family, inherit);
                font-size: var(--ha-card-header-font-size, var(--ha-font-size-2xl, 24px)); font-weight: var(--ha-font-weight-normal, 400);
                line-height: 1.33; color: var(--ha-card-header-color, var(--primary-text-color)); }
+  .header .summary { color: var(--secondary-text-color); font-size: var(--ha-font-size-m, 14px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .info:empty { display: none; }
+  .info { padding: 0 16px 8px; display: grid; }
+  .info .line { display: flex; justify-content: space-between; gap: 16px; min-height: 36px; align-items: center; border-bottom: 1px solid var(--divider-color); }
+  .info .line:last-child { border-bottom: 0; }
+  .info .value { color: var(--primary-text-color); text-align: end; }
   .sub { padding: 0 16px 8px; color: var(--secondary-text-color); font-size: var(--ha-font-size-s, 12px); display: flex; flex-wrap: wrap; gap: 6px; }
+  .sub .counts { margin-inline-start: auto; }
   .chip { border: 1px solid var(--divider-color); border-radius: 12px; padding: 2px 10px; font-size: var(--ha-font-size-s, 12px); color: var(--primary-text-color); }
   .chip.on { border-color: var(--success-color, #43a047); color: var(--success-color, #43a047); }
   .body { padding: 8px 16px 16px; display: grid; gap: 16px; }

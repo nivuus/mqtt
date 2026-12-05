@@ -45,8 +45,13 @@ test('the guest VPN choice is read from its read-only sensor; nothing names a sw
   for (const n of nodes) {
     if (typeof n?.entity === 'string') assert.doesNotMatch(n.entity, /^switch\./, `${n.entity} is still referenced`);
   }
-  const shown = nodes.filter((n) => n?.entity === 'binary_sensor.nivuus_network_guest_vpn_enabled_sensor' && !n.condition);
-  assert.ok(shown.length >= 2, 'the choice is shown on the overview and the network view');
+  const sensor = 'binary_sensor.nivuus_network_guest_vpn_enabled_sensor';
+  const shown = nodes.filter((n) => n?.entity === sensor && !n.condition);
+  assert.ok(shown.length >= 1, 'the choice is shown on the overview');
+  // On the network view the action line says it: one line while on, the other while not.
+  const lines = nodes.filter((n) => n?.type === 'conditional' && n.row?.tap_action?.perform_action === 'nivuus_wizard.set_guest_vpn');
+  assert.deepEqual(lines.map((n) => [n.conditions[0].entity, n.conditions[0].state ?? `not ${n.conditions[0].state_not}`]).sort(),
+    [[sensor, 'not on'], [sensor, 'on']]);
 });
 
 test('the guest VPN can be turned on before any choice was saved (sensor unknown)', () => {

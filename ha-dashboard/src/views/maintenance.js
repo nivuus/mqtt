@@ -1,66 +1,69 @@
-// "Maintenance": container and host updates, Home Assistant backups,
-// security events.
+// "Maintenance": every update (Debian packages and container images) in one
+// table, Home Assistant backups, security events.
 
-import { list, row, buttonRow, table, markdown, section, view } from '../cards.js';
-import { packagesList, securityDetails } from './templates.js';
+import { list, row, table, section, view } from '../cards.js';
 
 export function maintenance(m, t, backups) {
-  const u = m.updates;
   return view('maintenance', t('view.maintenance'), [
-    section([containers(u, t)], { column_span: 2 }),
+    section([updatesTable(m.updates, t)], { column_span: 2 }),
     section([
-      list(t('section.hostUpdates'), 'mdi:debian', [
-        row(u.apt, t('name.apt')),
-        row(u.count, t('name.pendingPackages')),
-        buttonRow(u.check, t('action.checkUpdates'), 'mdi:refresh', t('action.run')),
-        buttonRow(u.apply, t('action.applyUpdates'), 'mdi:download', t('action.install'), t('confirm.applyUpdates')),
-      ]),
-      u.count && markdown(packagesList(u.count, t), { title: t('name.pendingPackages') }),
-      backups.length ? list(t('section.backups'), 'mdi:backup-restore', backups.map((b) => row(b))) : null,
+      backups.length ? list(t('section.backups'), 'mdi:backup-restore', backups.map((b) => row(b, undefined, { name: { type: 'entity' } }))) : null,
     ]),
-    section([
-      list(t('section.security'), 'mdi:shield-account', [
-        row(m.security.sshLogin, t('name.lastSsh')),
-        row(m.security.fail2ban, t('name.lastBan')),
-        row(m.security.virus, t('name.lastVirus')),
-        row(m.security.syslogError, t('name.lastSyslogError')),
-        row(m.security.event, t('name.lastEvent')),
-        row(m.security.alert, t('name.alert')),
-      ]),
-      markdown(securityDetails(m.security, t), { title: t('section.securityDetails') }),
-    ]),
+    section([security(m.security, t)]),
   ], { max_columns: 2 });
 }
 
 /**
- * Every container image: installed and latest version, and an Install action
- * on the rows that have an update, confirmed through Home Assistant.
+ * The Debian packages, then every container image: installed and latest
+ * version, an Install action on the rows that have an update (confirmed
+ * through Home Assistant), and the rows already up to date folded away.
+ * A row opens Home Assistant's update dialog, with the release notes (for
+ * Debian, the list of packages).
  */
-function containers(u, t) {
-  const rows = u.containers.map((c) => ({
-    entity: c.entity,
-    cells: {
-      name: { text: c.title },
-      status: { entity: c.entity, dot: true, tones: { on: 'warn', off: 'ok' } },
-      installed: { entity: c.entity, kind: 'attribute', attribute: 'installed_version', muted: true },
-      latest: { entity: c.entity, kind: 'attribute', attribute: 'latest_version', muted: true },
+export function updatesTable(u, t) {
+  const install = (entity, name) => [{
+    label: t('action.install'), icon: 'mdi:download',
+    when: { entity, states: ['on'] },
+    tap_action: {
+      action: 'perform-action', perform_action: 'update.install', target: { entity_id: entity },
+      confirmation: { text: t('confirm.containerUpdate', { name }) },
     },
-    actions: [{
-      label: t('action.install'), icon: 'mdi:download',
-      when: { entity: c.entity, states: ['on'] },
-      tap_action: {
-        action: 'perform-action', perform_action: 'update.install', target: { entity_id: c.entity },
-        confirmation: { text: t('confirm.containerUpdate', { name: c.title }) },
-      },
-    }],
-  }));
-  return table(t('section.containers'), 'mdi:docker', [
-    { key: 'name', label: t('col.image'), sortable: true },
+  }];
+  const line = (entity, name, versions = true) => ({
+    entity,
+    fold: { entity, states: ['off'] },
+    cells: {
+      name: { text: name },
+      status: { entity, dot: true, tones: { on: 'warn', off: 'ok' } },
+      installed: versions ? { entity, kind: 'attribute', attribute: 'installed_version', muted: true } : { text: '' },
+      latest: { entity, kind: 'attribute', attribute: 'latest_version', muted: true },
+    },
+    actions: install(entity, name),
+  });
+  const rows = [
+    // The agent reports "Installed" / "174 packages" as the versions of the Debian row.
+    u.apt && line(u.apt, t('name.apt'), false),
+    ...u.containers.map((c) => line(c.entity, c.title)),
+  ];
+  return table(t('section.updates'), 'mdi:update', [
+    { key: 'name', label: t('col.name'), sortable: true },
     { key: 'status', label: t('col.state'), sortable: true },
     { key: 'installed', label: t('col.installed') },
     { key: 'latest', label: t('col.latest') },
     { key: 'action', label: '', align: 'end' },
-  ], rows);
+  ], rows, { fold: { label: t('table.upToDate') } });
+}
+
+/** The last security events, each with its detail under it (user, address, file…). */
+function security(s, t) {
+  return list(t('section.security'), 'mdi:shield-account', [
+    row(s.sshLogin, t('name.lastSsh'), { secondary_info: ['user', 'ip', 'method'] }),
+    row(s.fail2ban, t('name.lastBan'), { secondary_info: 'ip' }),
+    row(s.virus, t('name.lastVirus'), { secondary_info: ['virus_name', 'file'] }),
+    row(s.syslogError, t('name.lastSyslogError'), { secondary_info: 'message' }),
+    row(s.event, t('name.lastEvent'), { secondary_info: ['type', 'unit', 'result'] }),
+    row(s.alert, t('name.alert')),
+  ]);
 }
 
 /**

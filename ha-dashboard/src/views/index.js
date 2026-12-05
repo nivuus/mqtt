@@ -12,7 +12,7 @@ import { markdown, section, view } from '../cards.js';
 import { offeredBy } from './host-actions.js';
 
 export const VIEWS = [
-  { key: 'overview', build: (ctx) => overview(ctx.m, ctx.t, offeredBy(ctx.hass)) },
+  { key: 'overview', build: (ctx) => overview(ctx.m, ctx.t, ctx.nav) },
   { key: 'performance', build: (ctx) => performance(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'network', build: (ctx) => network(ctx.m, ctx.t, offeredBy(ctx.hass)) },
   { key: 'wifi', build: (ctx) => wifi(ctx.m, ctx.t, offeredBy(ctx.hass)) },

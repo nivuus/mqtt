@@ -1,6 +1,7 @@
-// "Storage": filesystems and disks as tables, hardware counters as a list.
+// "Storage": filesystems and disks as tables, the disk error counters under
+// them, and the Windows VM's own disk while the VM runs.
 
-import { list, row, table, section, view } from '../cards.js';
+import { list, row, table, section, view, when } from '../cards.js';
 
 // Usage from which a filesystem is drawn amber, then red (percent).
 const WARN = 85;
@@ -9,19 +10,31 @@ const FULL = 95;
 export function storage(m, t) {
   const s = m.storage;
   return view('storage', t('view.storage'), [
-    section([filesystems(s, t), disks(s, t)], { column_span: 2 }),
     section([
+      filesystems(s, t),
+      disks(s, t),
       list(t('section.hardware'), 'mdi:alert-octagon-outline', [row(s.hardwareErrors, t('name.hardwareErrors'))]),
-    ]),
-    section([
-      list(t('section.windowsDisk'), 'mdi:microsoft-windows', [
-        row(s.windowsDisk.usage, t('name.usage')),
-        row(s.windowsDisk.available, t('name.free')),
-        row(s.windowsDisk.read, t('name.read')),
-        row(s.windowsDisk.write, t('name.write')),
-      ]),
-    ]),
+    ], { column_span: 2 }),
+    section([windowsDisk(s.windowsDisk, t)], { column_span: 2 }),
   ], { max_columns: 2 });
+}
+
+/**
+ * The VM's C: drive, read through the guest: unknown while the VM is off. Its rows show
+ * only while it is read; otherwise one line says why there is nothing.
+ */
+function windowsDisk(w, t) {
+  if (!w.usage) return null;
+  const read = [when.stateNot(w.usage, 'unknown'), when.stateNot(w.usage, 'unavailable')];
+  const only = (r) => r && { type: 'conditional', conditions: read, row: r };
+  return list(t('section.windowsDisk'), 'mdi:microsoft-windows', [
+    only(row(w.usage, t('name.usage'))),
+    only(row(w.available, t('name.free'))),
+    only(row(w.read, t('name.read'))),
+    only(row(w.write, t('name.write'))),
+    { type: 'conditional', conditions: [{ condition: 'or', conditions: [when.state(w.usage, 'unknown'), when.state(w.usage, 'unavailable')] }],
+      row: { type: 'text', name: t('name.usage'), text: t('name.windowsDiskUnread'), icon: 'mdi:power-sleep' } },
+  ]);
 }
 
 function filesystems(s, t) {

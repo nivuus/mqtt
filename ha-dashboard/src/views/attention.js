@@ -50,12 +50,6 @@ export function attentionChecks(m, t) {
       when.and([when.state(m.guestVpn.enabled, 'on'), when.stateNot(m.guestVpn.state, 'connected')]),
     );
   }
-  if (m.updates.pending) {
-    add(
-      tile(m.updates.count, { name: t('attention.systemUpdates'), icon: 'mdi:package-up' }),
-      when.state(m.updates.pending, 'on'),
-    );
-  }
   return checks;
 }
 

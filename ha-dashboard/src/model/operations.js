@@ -41,10 +41,6 @@ export function updates(q) {
     containers: q.all('docker_updates_(.+)')
       .map(({ match, entityId }) => ({ entity: entityId, title: q.attr(entityId, 'title') ?? match[1] }))
       .sort((a, b) => naturalCompare(a.title, b.title)),
-    pending: q.id('system_updates_available'),
-    count: q.id('system_updates_count'),
-    check: q.id('system_updates_check_updates'),
-    apply: q.id('system_updates_apply_updates'),
   };
 }
 

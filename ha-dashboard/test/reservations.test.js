@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rowsOf, choicesOf, outcomeText, failureText, reservePayload, rowDetail, foreignText, lockNotice } from '../src/edit/reservations-card.js';
+import { rowsOf, deviceRows, suggestedLabel, outcomeText, failureText, reservePayload, foreignText, lockNotice } from '../src/edit/reservations.js';
 import { makeTranslator } from '../src/i18n/index.js';
 import { DOMAIN, agentFailure } from '../src/edit/admin-service.js';
 import { buildModel } from '../src/model/index.js';
@@ -60,22 +60,49 @@ test('rowsOf of a missing sensor is empty', () => {
   assert.deepEqual(rowsOf({ states: {} }, config), []);
 });
 
-test('choicesOf leaves out reserved MACs whatever their case, and sorts by name', () => {
-  const hass = hassOf({ reservations: [{ mac: 'aa:aa:aa:aa:aa:01', ip: '192.168.3.10', label: '', bridge: 'localBridge' }] }, [
-    device('AA:AA:AA:AA:AA:01', '192.168.3.10', 'taken'),
-    device('aa:aa:aa:aa:aa:09', '192.168.3.99', 'zeta'),
-    device('aa:aa:aa:aa:aa:08', '192.168.3.98', 'alpha'),
+const card = (extra = {}) => ({ reservations: 'sensor.res', devices: 'sensor.local', bridge: 'localBridge', ...extra });
+
+test('deviceRows lists every device of the bridge, marks its fixed address, and keeps away devices that have one', () => {
+  const hass = hassOf({ reservations: [
+    { mac: 'aa:aa:aa:aa:aa:01', ip: '192.168.3.10', label: 'Printer', bridge: 'localBridge' },
+    { mac: 'aa:aa:aa:aa:aa:02', ip: '192.168.3.20', label: '', bridge: 'localBridge' },
+    { mac: 'aa:aa:aa:aa:aa:03', ip: '192.168.3.30', label: 'Lab', bridge: 'internalBridge' },
+  ] }, [
+    device('AA:AA:AA:AA:AA:01', '192.168.3.10', 'printer-host', 'Acme'),
+    device('aa:aa:aa:aa:aa:09', '192.168.3.99', 'laptop'),
+    device('aa:aa:aa:aa:aa:08', '192.168.3.9'),
   ]);
-  assert.deepEqual(choicesOf(hass, config), [
-    { mac: 'aa:aa:aa:aa:aa:08', ip: '192.168.3.98', text: 'alpha — 192.168.3.98' },
-    { mac: 'aa:aa:aa:aa:aa:09', ip: '192.168.3.99', text: 'zeta — 192.168.3.99' },
+  const rows = deviceRows(hass, card());
+  assert.deepEqual(rows.map((r) => [r.ip, r.shown, r.connected, r.fixed?.ip ?? null]), [
+    ['192.168.3.9', 'aa:aa:aa:aa:aa:08', true, null],
+    ['192.168.3.10', 'Printer', true, '192.168.3.10'],
+    ['192.168.3.20', 'aa:aa:aa:aa:aa:02', false, '192.168.3.20'],
+    ['192.168.3.99', 'laptop', true, null],
   ]);
 });
 
-test('choicesOf reads only the device entities it is given: the guest network is never offered', () => {
-  const hass = hassOf({}, [device('aa:aa:aa:aa:aa:08', '192.168.3.98', 'home')]);
-  hass.states['sensor.guests'] = state({ devices: [device('aa:aa:aa:aa:aa:77', '10.0.0.5', 'guest')] });
-  assert.deepEqual(choicesOf(hass, config).map((c) => c.mac), ['aa:aa:aa:aa:aa:08']);
+test('deviceRows places a reservation without bridge where its device is seen, else on the orphans card', () => {
+  const hass = hassOf({ reservations: [
+    { mac: 'aa:aa:aa:aa:aa:01', ip: '192.168.3.10', label: 'Seen', bridge: null },
+    { mac: 'aa:aa:aa:aa:aa:02', ip: '192.168.3.20', label: 'Nowhere', bridge: null },
+  ] }, [], [device('aa:aa:aa:aa:aa:01', '192.168.3.10')]);
+  const internal = card({ devices: 'sensor.internal', bridge: 'internalBridge' });
+  assert.deepEqual(deviceRows(hass, internal).map((r) => r.shown), ['Seen']);
+  assert.deepEqual(deviceRows(hass, card()).map((r) => r.shown), []);
+  assert.deepEqual(deviceRows(hass, card({ orphans: ['sensor.internal'] })).map((r) => r.shown), ['Nowhere']);
+});
+
+test('deviceRows of a card without reservations (the guest network) marks nothing fixed', () => {
+  const hass = hassOf({ reservations: [{ mac: 'aa:aa:aa:aa:aa:01', ip: '10.0.0.5', label: 'x', bridge: null }] },
+    [device('aa:aa:aa:aa:aa:01', '10.0.0.5', 'guest')]);
+  const rows = deviceRows(hass, { devices: 'sensor.local', bridge: 'publicBridge' });
+  assert.deepEqual(rows.map((r) => [r.shown, r.fixed]), [['guest', null]]);
+});
+
+test('suggestedLabel prefers the label, then the hostname, then the vendor', () => {
+  assert.equal(suggestedLabel({ label: '', hostname: 'host', vendor: 'Acme' }), 'host');
+  assert.equal(suggestedLabel({ label: 'プリンター', hostname: 'host', vendor: '' }), 'プリンター');
+  assert.equal(suggestedLabel({ label: '', hostname: '', vendor: '' }), '');
 });
 
 test('outcomeText says when the device takes its address, in the user language', () => {
@@ -121,12 +148,6 @@ test('reservePayload trims the label and leaves out an empty one', () => {
     { mac: 'aa:aa:aa:aa:aa:01', ip: '192.168.3.10' });
 });
 
-test('rowDetail shows the MAC and the network of a row, in the user language', () => {
-  const row = { mac: 'aa:aa:aa:aa:aa:01', ip: '192.168.3.10', bridge: 'internalBridge' };
-  assert.equal(rowDetail(makeTranslator('fr'), row), 'aa:aa:aa:aa:aa:01 · Réseau interne');
-  assert.equal(rowDetail(makeTranslator('en'), { ...row, bridge: null }), 'aa:aa:aa:aa:aa:01');
-});
-
 test('foreignText lists the files the agent does not manage, or says nothing', () => {
   const hass = hassOf({ foreign: ['notes.conf', 'printer.conf'] });
   assert.equal(foreignText(makeTranslator('en'), hass, config), 'Files not managed here: notes.conf, printer.conf');
@@ -144,37 +165,25 @@ test('lockNotice says why the card cannot change anything', () => {
 
 const host = JSON.parse(readFileSync(new URL('./fixtures/host.json', import.meta.url)));
 
-test('the network view places one reservations card before the device tables, with the home and internal devices only', () => {
+test('the network view gives each bridge a devices card; only the home and internal ones can fix addresses', () => {
   const entries = [...selectAgentEntries(host.entries),
     { platform: 'mqtt', entity_id: 'sensor.dhcp_res', unique_id: 'nivuus_dhcp_reservations_list' }];
   const m = buildModel(entries, host.states);
   const v = buildView('network', { m, t: makeTranslator('en'), nav: () => ({}), hass: { entities: {} }, agentFound: true });
-  const cards = v.sections.flatMap((s) => s.cards);
-  const at = cards.findIndex((c) => c.type === 'custom:nivuus-reservations-card');
-  assert.ok(at >= 0);
-  assert.equal(cards.filter((c) => c.type === 'custom:nivuus-reservations-card').length, 1);
-  const tables = cards.map((c, i) => [c, i]).filter(([c]) => c.type === 'markdown' && /devices/.test(c.content));
-  assert.ok(tables.every(([, i]) => i > at));
-  const card = cards[at];
-  const byName = (n) => m.bridges.find((b) => b.name === n).devices;
-  assert.equal(card.reservations, 'sensor.dhcp_res');
-  assert.deepEqual([...card.devices].sort(), [byName('localBridge'), byName('internalBridge')].sort());
+  const cards = v.sections.flatMap((s) => s.cards).filter((c) => c.type === 'custom:nivuus-devices-card');
+  assert.deepEqual(cards.map((c) => c.bridge).sort(), m.bridges.map((b) => b.name).sort());
+  const fixable = cards.filter((c) => c.reservations).map((c) => c.bridge).sort();
+  assert.deepEqual(fixable, ['internalBridge', 'localBridge']);
+  assert.ok(cards.every((c) => !c.reservations || c.reservations === 'sensor.dhcp_res'));
+  assert.deepEqual(cards.filter((c) => c.orphans).map((c) => c.orphans), [[m.bridges.find((b) => b.name === 'internalBridge').devices]]);
+  // The guest card hides while nobody is on it; the others keep listing their fixed addresses.
+  assert.ok(cards.find((c) => c.bridge === 'publicBridge').visibility);
+  assert.ok(!cards.find((c) => c.bridge === 'internalBridge').visibility);
 });
 
-test('no sensor, no card', () => {
+test('no reservations sensor, no fixed addresses', () => {
   const m = buildModel(selectAgentEntries(host.entries), host.states);
   const v = buildView('network', { m, t: makeTranslator('en'), nav: () => ({}), hass: { entities: {} }, agentFound: true });
-  assert.ok(!v.sections.flatMap((s) => s.cards).some((c) => c.type === 'custom:nivuus-reservations-card'));
-});
-
-test('the device tables mark fixed addresses', () => {
-  const m = buildModel([...selectAgentEntries(host.entries),
-    { platform: 'mqtt', entity_id: 'sensor.dhcp_res', unique_id: 'nivuus_dhcp_reservations_list' }], host.states);
-  const v = buildView('network', { m, t: makeTranslator('en'), nav: () => ({}), hass: { entities: {} }, agentFound: true });
-  const tables = v.sections.flatMap((s) => s.cards).filter((c) => c.type === 'markdown' && /devices/.test(c.content));
-  const local = tables.find((c) => c.content.includes(m.bridges.find((b) => b.name === 'localBridge').devices));
-  const guest = tables.find((c) => c.content.includes(m.bridges.find((b) => b.name === 'publicBridge').devices));
-  assert.match(local.content, /Fixed/);
-  assert.match(local.content, /sensor\.dhcp_res/);
-  assert.doesNotMatch(guest.content, /Fixed/);
+  const cards = v.sections.flatMap((s) => s.cards).filter((c) => c.type === 'custom:nivuus-devices-card');
+  assert.ok(cards.length > 0 && cards.every((c) => !c.reservations));
 });

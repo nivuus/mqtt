@@ -19,6 +19,10 @@
 //   remove?: { service, data?, dataFrom?, label, confirm, done }           destructive action, always confirmed
 //   extra?: [{ entity, label, icon?, confirm? }]  button entities that change nothing (e.g. "Test connection")
 //   status?: entity                               the agent's last-action sensor, shown after an `extra` press
+//   info?: [{ entity, label }]                    read-only lines above the fields (live states)
+//   hint?: text                                   one line under the title
+//   collapsed?: { summary: [entity | text], open } the form starts closed: the title line carries a
+//                                                 summary and a button `open` that shows the fields
 
 import { el, button, field, select, STYLE } from './dom.js';
 import { makeTranslator, languageOf } from '../i18n/index.js';
@@ -59,6 +63,7 @@ function defineCard() {
         if (input && input.value !== value) input.value = value;
         this._values[f.entity] = value;
       }
+      this._refreshInfo();
       this._refreshStatus();
       this._refreshButtons();
     }
@@ -72,12 +77,29 @@ function defineCard() {
     }
 
     _render() {
-      const { title, icon: iconName, fields } = this._config;
+      const { title, icon: iconName, fields, collapsed, hint } = this._config;
       const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
       root.innerHTML = `<style>${STYLE}</style>`;
       this._inputs = {};
+      this._submitBtn = null;
+      this._statusNode = null;
       const card = el('ha-card');
-      if (title) card.append(el('div', { className: 'header' }, [iconName && el('ha-icon', { icon: iconName }), el('h2', { textContent: title })]));
+      const closed = collapsed && !this._open && !this._confirm && !this._outcome;
+      if (title) {
+        this._summary = collapsed ? el('span', { className: 'summary' }) : null;
+        card.append(el('div', { className: 'header' }, [iconName && el('ha-icon', { icon: iconName }),
+          el('h2', { textContent: title }), this._summary,
+          closed ? button(collapsed.open, () => { this._open = true; this._render(); }, { iconName: 'mdi:chevron-down' }) : null]));
+      }
+      if (hint) card.append(el('div', { className: 'sub', textContent: hint }));
+      this._info = el('div', { className: 'info' });
+      card.append(this._info);
+      this._built = true;
+      if (closed) {
+        root.append(card);
+        this._refreshInfo();
+        return;
+      }
       const grid = el('div', { className: 'fields' });
       for (const f of fields) {
         if (!this._hass.states[f.entity]) continue;
@@ -91,7 +113,7 @@ function defineCard() {
       this._statusNode = el('div');
       card.append(this._statusNode);
       root.append(card);
-      this._built = true;
+      this._refreshInfo();
       this._refreshStatus();
       this._refreshButtons();
     }
@@ -166,7 +188,8 @@ function defineCard() {
     _refreshButtons() {
       if (!this._submitBtn) return;
       this._submitBtn.disabled = this._busy || !this._ready() || !isAdmin(this._hass);
-      this._cancelBtn.hidden = this._dirty.size === 0;
+      // A form that opens from its line can always be closed again.
+      this._cancelBtn.hidden = this._dirty.size === 0 && !this._config.collapsed;
     }
 
     _ask(action) {
@@ -180,7 +203,24 @@ function defineCard() {
       this._dirty.clear();
       for (const f of this._config.fields) this._values[f.entity] = this._stateValue(f.entity);
       this._outcome = null;
+      // Cancel on a form that starts closed closes it again.
+      this._open = false;
       this._render();
+    }
+
+    /** The read-only lines and the closed form's summary, from the live states. */
+    _refreshInfo() {
+      if (!this._info) return;
+      const text = (entity) => {
+        const s = this._hass.states[entity];
+        return s ? this._hass.formatEntityState?.(s) ?? s.state : '—';
+      };
+      this._info.replaceChildren(...(this._config.info ?? []).filter((i) => this._hass.states[i.entity])
+        .map((i) => el('div', { className: 'line' }, [el('span', { textContent: i.label }), el('span', { className: 'value', textContent: text(i.entity) })])));
+      if (this._summary) {
+        this._summary.textContent = this._config.collapsed.summary
+          .map((x) => (typeof x === 'string' && this._hass.states[x] ? text(x) : x?.text ?? '')).filter(Boolean).join(' · ');
+      }
     }
 
     async _run(action) {

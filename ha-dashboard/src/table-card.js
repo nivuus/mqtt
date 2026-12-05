@@ -14,12 +14,16 @@
 //         `tones` maps a state to a dot colour ('ok' | 'warn' | 'bad') where the default reading is wrong;
 //         `levels` ({ warn, bad }) colours a numeric state by threshold;
 //         `tonePrefixes` does the same for states that start with a key ("Active (2.4+5GHz)").
+//   Cell kind 'time' shows a timestamp state as a relative time ("3 h ago").
 //   empty                  text shown when there is no row
+//   fold: { label }        rows whose `fold` ({ entity, states }) matches the live state are
+//                          hidden behind one line; `label` reads `{n}`, the number hidden
 
 export const TABLE_CARD_TYPE = 'custom:nivuus-table-card';
 const TAG = 'nivuus-table-card';
 
 import { STYLE, tone, level, relative } from './table-format.js';
+import { makeTranslator, languageOf } from './i18n/index.js';
 
 function defineCard() {
   class TableCard extends HTMLElement {
@@ -28,6 +32,7 @@ function defineCard() {
       this._config = config;
       this._sort = undefined;
       this._signature = undefined;
+      this._unfolded = false;
     }
 
     set hass(hass) {
@@ -62,6 +67,7 @@ function defineCard() {
       const s = this._hass.states[cell.entity];
       if (!s) return '—';
       if (cell.kind === 'since') return relative(s.last_changed, this._hass.locale?.language);
+      if (cell.kind === 'time') return relative(s.state, this._hass.locale?.language) || this._hass.formatEntityState(s);
       if (cell.kind === 'attribute') {
         const value = s.attributes[cell.attribute];
         if (value === undefined || value === null) return '—';
@@ -75,6 +81,7 @@ function defineCard() {
     _sortValue(row, key) {
       const cell = row.cells[key];
       if (!cell) return '';
+      if (cell.entity && cell.kind === 'time') return Date.parse(this._hass.states[cell.entity]?.state) || 0;
       if (cell.entity && cell.kind !== 'since') {
         const n = Number(this._hass.states[cell.entity]?.state);
         if (Number.isFinite(n)) return n;
@@ -133,10 +140,29 @@ function defineCard() {
         }
         head.append(th);
       }
+      const folded = (row) => row.fold && this._config.fold
+        && row.fold.states.includes(this._hass.states[row.fold.entity]?.state);
+      const hidden = rows.filter(folded);
       const body = table.createTBody();
-      for (const row of rows) body.append(this._row(row, columns));
+      for (const row of rows) if (this._unfolded || !folded(row)) body.append(this._row(row, columns));
       scroll.append(table);
       card.append(scroll);
+      if (hidden.length) card.append(this._foldButton(hidden.length));
+    }
+
+    /** The line that shows or hides the folded rows. */
+    _foldButton(n) {
+      const t = makeTranslator(languageOf(this._hass));
+      const button = document.createElement('button');
+      button.className = 'action fold';
+      button.setAttribute('aria-expanded', String(this._unfolded));
+      button.append(Object.assign(document.createElement('ha-icon'), { icon: this._unfolded ? 'mdi:chevron-up' : 'mdi:chevron-down' }));
+      button.append(document.createTextNode(this._unfolded ? t('table.foldLess') : this._config.fold.label.replace('{n}', String(n))));
+      button.addEventListener('click', () => {
+        this._unfolded = !this._unfolded;
+        this._render();
+      });
+      return button;
     }
 
     _row(row, columns) {

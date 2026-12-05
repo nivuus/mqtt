@@ -29,6 +29,7 @@ export const STYLE = `
   button.action:hover { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
   button.action:focus-visible { outline: 2px solid var(--primary-color); }
   button.action ha-icon { --mdc-icon-size: 18px; }
+  button.action.fold { margin: 4px 8px 8px; color: var(--secondary-text-color); }
   .empty { padding: 16px; color: var(--secondary-text-color); }
 `;
 

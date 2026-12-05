@@ -1,4 +1,4 @@
-// English words of the edit cards (form-card.js, zone-card.js, reservations-card.js).
+// English words of the edit cards (form-card.js, zone-card.js, devices-card.js).
 
 export default {
   'form.cancel': 'Cancel',
@@ -37,9 +37,6 @@ export default {
   'zone.field.toaddr': 'destination address',
   'zone.field.toport': 'destination port',
   'zone.field.kind': 'rule type',
-  'reservation.title': 'Fixed addresses',
-  'reservation.add': 'Fix an address',
-  'reservation.device': 'Device',
   'reservation.address': 'Address',
   'reservation.label': 'Label',
   'reservation.save': 'Fix',
@@ -50,8 +47,13 @@ export default {
   'reservation.legacy': 'To migrate',
   'reservation.pending': 'Applies after the next network restart',
   'reservation.notConfigured': 'dnsmasq does not read the reservations directory: they cannot apply.',
-  'reservation.none': 'No fixed address',
   'reservation.foreign': 'Files not managed here: {files}',
   'reservation.done.remove': 'Fixed address removed.',
   'reservation.done.add': 'Address fixed.',
+  'table.foldLess': 'Show less',
+  'table.upToDate': 'Up to date: {n}',
+  'reservation.away': 'Away',
+  'zone.count.services': 'Services: {n}',
+  'zone.count.ports': 'Ports: {n}',
+  'zone.count.forwards': 'Forwards: {n}',
 };
