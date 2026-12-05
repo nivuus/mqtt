@@ -73,7 +73,7 @@ export const STYLE = `
   .rules .none { color: var(--secondary-text-color); }
   .add { border-top: 1px solid var(--divider-color); padding: 16px; display: grid; gap: 12px; }
   .add h3 { margin: 0; font-size: var(--ha-font-size-m, 14px); font-weight: var(--ha-font-weight-medium, 500); }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 16px; }
+  div.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 16px; }
   .actions .spacer { flex: 1; }
   .confirmbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; margin: 0 16px 16px; border-radius: 8px;
                 background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, transparent); }
