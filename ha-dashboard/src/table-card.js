@@ -125,6 +125,7 @@ function defineCard() {
         const th = document.createElement('th');
         th.textContent = col.label ?? '';
         if (col.align === 'end') th.classList.add('end');
+        if (col.key === 'action') th.classList.add('actions');
         if (col.sortable) {
           th.classList.add('sortable');
           const active = this._sort?.key === col.key;
@@ -172,6 +173,7 @@ function defineCard() {
         const td = tr.insertCell();
         if (col.align === 'end') td.classList.add('end');
         if (col.key === 'action') {
+          td.classList.add('actions');
           for (const action of row.actions ?? []) {
             // `when`: { entity, states } — the action only makes sense in these states.
             if (action.when && !action.when.states.includes(this._hass.states[action.when.entity]?.state)) continue;
