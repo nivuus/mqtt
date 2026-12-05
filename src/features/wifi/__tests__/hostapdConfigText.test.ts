@@ -1,6 +1,6 @@
 // src/features/wifi/__tests__/hostapdConfigText.test.ts
 
-import { addBss, listBridges, parseNetworkConfig, removeNetwork, updateNetwork } from '../hostapdConfigText';
+import { parseBssConfigs, addBss, listBridges, parseNetworkConfig, removeNetwork, updateNetwork } from '../hostapdConfigText';
 
 // Shape of /etc/hostapd/2.4Ghz.conf on the server (2026-11-09), secrets replaced.
 const RADIO = [
@@ -49,6 +49,21 @@ describe('parseNetworkConfig', () => {
     expect(networks.get('guests')).toMatchObject({
       isPrimary: false, bridge: 'publicBridge', securityType: 'WPA2-PSK', bssInterfaces: ['wlp11s1'],
     });
+  });
+
+  it('reads ignore_broadcast_ssid as hidden', () => {
+    const networks = parseNetworkConfig(RADIO.replace('ssid=guests', 'ssid=guests\nignore_broadcast_ssid=1'), 'f');
+    expect(networks.get('guests')!.hidden).toBe(true);
+    expect(networks.get('home')!.hidden).toBe(false);
+    const zero = parseNetworkConfig(RADIO.replace('ssid=guests', 'ssid=guests\nignore_broadcast_ssid=0'), 'f');
+    expect(zero.get('guests')!.hidden).toBe(false);
+  });
+
+  it('lists every BSS unmerged, even when an SSID repeats on another bridge', () => {
+    const text = RADIO.replace('ssid=guests', 'ssid=home');
+    expect(parseBssConfigs(text).map((b) => [b.ssid, b.bridge, b.password])).toEqual([
+      ['home', 'localBridge', 'home-secret'], ['home', 'publicBridge', 'guest-secret'],
+    ]);
   });
 
   it('treats PSK-SHA256 next to SAE as mixed mode', () => {

@@ -52,6 +52,22 @@ For each WiFi network (e.g., network_1, network_2):
 | `button.nivuus_network_wifi_add_hotspot_button` | Button | Create new hotspot | - |
 | `button.nivuus_network_wifi_reload_hostapd_button` | Button | Reload hostapd service | - |
 
+### Guest Join Data
+
+| Entity ID | Type | Description | Update Interval |
+|-----------|------|-------------|-----------------|
+| `sensor.nivuus_guest_wifi` | Sensor | Guest network SSID (state), for the wall tablets' QR code | On change |
+
+**Topics (retained):** `hostapd_manager/guest/state` (the SSID), `hostapd_manager/guest/attributes`
+
+**Attributes:**
+- `ssid`, `password`, `security`, `hidden`
+
+The only published passphrase: the guest network's, which is handed out. The main network's never is.
+Withdrawn (discovery removed, both retained topics cleared) when no network is on the guest bridge or
+the guest SSID is ambiguous (different secrets, or also served on another bridge).
+**Exclude `sensor.nivuus_guest_wifi` from Home Assistant's recorder**, and limit who may read the topic in the broker ACL.
+
 ### Status Sensors
 
 | Entity ID | Type | Description |

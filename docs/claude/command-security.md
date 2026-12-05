@@ -71,6 +71,16 @@ password entity is always the retained `{"value":""}`, which also overwrites wha
 agent retained. A typed value is staged in memory and never echoed; an empty field means "keep
 the stored one". `mode: 'password'` only masks the input on screen.
 
+One exception: the guest network's join data. Its passphrase is published, retained, on
+`hostapd_manager/guest/attributes` (`{ssid,password,security,hidden}`, state on `guest/state`), as
+`sensor.nivuus_guest_wifi`, because it is meant to be handed out: the wall tablets show it as a QR
+code. The main network's passphrase is never published, and per-network password entities stay
+write-only. When there is no network on the guest bridge, or the guest SSID is ambiguous (different
+secrets, or the same SSID also served on another bridge), the entity is withdrawn and both retained
+topics are cleared. Consumers must exclude `sensor.nivuus_guest_wifi` from Home Assistant's recorder
+(attributes would otherwise stay in the history), and the broker ACL should limit who may read
+`hostapd_manager/guest/attributes`.
+
 ## 4. Who may ask: administrators, through Home Assistant's own check
 
 Decided on 2026-11-16. Home Assistant reaches the broker as ONE client, so on the command

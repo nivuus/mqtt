@@ -16,6 +16,7 @@ export interface NetworkConfig {
   isPrimary: boolean; // the radio's first BSS, which cannot be deleted
   bssInterfaces?: string[];
   bridge?: string;
+  hidden: boolean; // ignore_broadcast_ssid is set: the SSID is not broadcast
 }
 
 export interface NewBss {
@@ -71,6 +72,31 @@ function sectionOfSsid(lines: string[], ssid: string): Section | undefined {
   return sections(lines).find((s) => sectionValue(lines, s, 'ssid') === ssid);
 }
 
+/** One BSS as written in a file: what a client of that BSS joins, before BSSes are merged by SSID. */
+export type BssConfig = Pick<NetworkConfig, 'ssid' | 'password' | 'securityType' | 'bridge' | 'hidden'>;
+
+/** Every BSS of the file, one entry per section, never merged by SSID. */
+export function parseBssConfigs(content: string): BssConfig[] {
+  if (!content) return [];
+  const lines = content.split('\n');
+  const result: BssConfig[] = [];
+  for (const section of sections(lines)) {
+    const ssid = sectionValue(lines, section, 'ssid');
+    if (!ssid) continue;
+    const keyMgmt = sectionValue(lines, section, 'wpa_key_mgmt');
+    const wpa = sectionValue(lines, section, 'wpa');
+    const hiddenValue = sectionValue(lines, section, 'ignore_broadcast_ssid');
+    result.push({
+      ssid,
+      password: sectionValue(lines, section, 'wpa_passphrase') ?? sectionValue(lines, section, 'sae_password') ?? '',
+      securityType: !wpa || wpa === '0' ? 'Open' : securityTypeFromKeyMgmt(keyMgmt ?? 'WPA-PSK'),
+      bridge: sectionValue(lines, section, 'bridge'),
+      hidden: hiddenValue !== undefined && hiddenValue !== '0',
+    });
+  }
+  return result;
+}
+
 export function parseNetworkConfig(content: string, filePath: string): Map<string, NetworkConfig> {
   const networks = new Map<string, NetworkConfig>();
   if (!content) return networks;
@@ -84,15 +110,18 @@ export function parseNetworkConfig(content: string, filePath: string): Map<strin
     const securityType: SecurityType = !wpa || wpa === '0' ? 'Open' : securityTypeFromKeyMgmt(keyMgmt ?? 'WPA-PSK');
     const password = sectionValue(lines, section, 'wpa_passphrase') ?? sectionValue(lines, section, 'sae_password') ?? '';
     const bridge = sectionValue(lines, section, 'bridge');
+    const hiddenValue = sectionValue(lines, section, 'ignore_broadcast_ssid');
+    const hidden = hiddenValue !== undefined && hiddenValue !== '0';
     const existing = networks.get(ssid);
     if (existing) {
       if (bss) existing.bssInterfaces = [...(existing.bssInterfaces ?? []), bss];
       if (bridge) existing.bridge = bridge;
+      existing.hidden = existing.hidden || hidden;
       continue;
     }
     networks.set(ssid, {
       ssid, password, securityType, configFiles: [filePath], isPrimary: section.primary,
-      bssInterfaces: bss ? [bss] : undefined, bridge,
+      bssInterfaces: bss ? [bss] : undefined, bridge, hidden,
     });
   }
   return networks;

@@ -5,9 +5,11 @@
 // file I/O and hostapd control in hostapdService.
 //
 // Passphrases are write-only: a typed one is staged in memory until Apply or
-// Add, and none is ever published. A retained state is readable by every broker
-// account allowed on this tree and by every Home Assistant account, and stays in
-// the recorder's history.
+// Add, and none is published, except the guest network's join data
+// (publishGuestJoin: topics guest/state and guest/attributes), which is meant to
+// be handed out. A retained state is readable by every broker account allowed
+// on this tree and by every Home Assistant account, and stays in the recorder's
+// history.
 
 import { BaseFeature } from '../../core/BaseFeature';
 import { MqttClient, FeatureConfig } from '../../core/types';
@@ -15,12 +17,14 @@ import logger from '../../utils/logger';
 import { ActionResult, failure } from '../../core/actionResult';
 import { SecurityType, isSecurityType, networkConfigProblem, networkProblemText } from './securityProfiles';
 import {
-  NetworkConfig, parseNetworkConfig, listBridges, addBss, updateNetwork, removeNetwork, defaultBridge,
+  NetworkConfig, BssConfig, parseNetworkConfig, parseBssConfigs, listBridges, addBss, updateNetwork, removeNetwork, defaultBridge,
 } from './hostapdConfigText';
 import { ApplyMode, ApplyResult, readHostapdConfig, writeHostapdConfig, applyToHostapd } from './hostapdService';
 import { SerialQueue } from '../vpn/serialQueue';
 import { NetworkChanges, NewNetworkRequest, WifiAction, WifiFailure, WifiResult } from './wifiChanges';
-import { EntitySpec, globalEntities, networkEntities, bandsLabel } from './hostapdEntities';
+import { EntitySpec, globalEntities, networkEntities, guestEntity, bandsLabel } from './hostapdEntities';
+import { guestJoinInfo } from './guestJoin';
+import { GUEST_BRIDGE } from '../network/lanBridges';
 
 interface HostapdManagerFeatureConfig extends FeatureConfig {
   config_paths?: string[];
@@ -37,11 +41,14 @@ export class HostapdManager extends BaseFeature {
   protected featureConfig: HostapdManagerFeatureConfig;
   private networks: Map<string, NetworkConfig> = new Map();
   private bridges: string[] = [];
+  private bsses: BssConfig[] = []; // every BSS of every file, unmerged: the guest join data is derived from these
   private pendingChanges: Map<string, Partial<NetworkConfig>> = new Map();
   private form: NewNetworkForm = { ssid: '', password: '', securityType: 'WPA2/WPA3-Mixed', bridge: '' };
   private networkIdCounter = 0;
   private ssidToId: Map<string, number> = new Map();
   private discovered: Set<string> = new Set();
+  /** What the guest entity last showed: 'published', or why it was withdrawn; unset before the first look. */
+  private guestStatus?: 'published' | 'none' | 'ambiguous';
   private readonly changes = new SerialQueue();
 
   constructor(mqttClient: MqttClient, featureName: string = 'hostapd_manager') {
@@ -245,17 +252,20 @@ export class HostapdManager extends BaseFeature {
   private async loadNetworks(): Promise<boolean> {
     const networks = new Map<string, NetworkConfig>();
     const bridges = new Set<string>();
+    const bsses: BssConfig[] = [];
     let failed = false;
     for (const path of this.configPaths) {
       try {
         const content = await readHostapdConfig(path);
         listBridges(content).forEach((b) => bridges.add(b));
+        bsses.push(...parseBssConfigs(content));
         parseNetworkConfig(content, path).forEach((network, ssid) => {
           const existing = networks.get(ssid);
           if (!existing) return networks.set(ssid, network);
           existing.configFiles.push(...network.configFiles.filter((f) => !existing.configFiles.includes(f)));
           existing.bssInterfaces = [...(existing.bssInterfaces ?? []), ...(network.bssInterfaces ?? [])];
           existing.isPrimary = existing.isPrimary || network.isPrimary;
+          existing.hidden = existing.hidden || network.hidden;
         });
       } catch (error: any) {
         logger.error(`Error reading hostapd config ${path}: ${error.message}`);
@@ -264,6 +274,7 @@ export class HostapdManager extends BaseFeature {
     }
     this.networks = networks;
     this.bridges = [...bridges];
+    this.bsses = bsses;
     return !failed;
   }
 
@@ -314,6 +325,35 @@ export class HostapdManager extends BaseFeature {
       await state('security', network.securityType);
       await state('status', `Active (${bandsLabel(network.configFiles)})`);
     }
+    await this.publishGuestJoin();
+  }
+
+  /**
+   * The guest network's join data, for the wall tablets' QR code. It is the only passphrase
+   * ever published: the guests' own, which the home shows to whoever visits. Without exactly
+   * one guest network the entity is withdrawn and its retained values cleared.
+   */
+  private async publishGuestJoin(): Promise<void> {
+    const result = guestJoinInfo(this.bsses, GUEST_BRIDGE);
+    const status = result.ok ? 'published' : result.reason;
+    if (result.ok) {
+      if (this.guestStatus !== 'published') {
+        await this.publishSpecs([guestEntity(this.featureName, (path) => this.prefixTopic(path))]);
+      }
+      await this.publishState(`${this.featureName}/guest/state`, result.join.ssid, true);
+      await this.publishAttributes(`${this.featureName}/guest/attributes`, result.join, true);
+    } else {
+      await this.removeEntityDiscovery('sensor', 'guest_wifi');
+      // An empty retained payload deletes the retained message.
+      await this.publishState(`${this.featureName}/guest/state`, '', true);
+      await this.publishState(`${this.featureName}/guest/attributes`, '', true);
+      if (this.guestStatus !== status) {
+        logger.warn(result.reason === 'none'
+          ? `No Wi-Fi network on bridge ${GUEST_BRIDGE}: the guest join entity is withdrawn`
+          : `Several different Wi-Fi networks on bridge ${GUEST_BRIDGE}: the guest join entity is withdrawn`);
+      }
+    }
+    this.guestStatus = status;
   }
 
   private getNetworkId(ssid: string): number {
