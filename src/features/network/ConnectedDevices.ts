@@ -9,6 +9,8 @@ import { MacVendorLookup } from '../../utils/macVendor';
 import logger from '../../utils/logger';
 import { cleanHostname, DEFAULT_DNSMASQ_LEASE_DIR, readBridgeLeases } from './dnsmasqLeases';
 import { reverseLookup } from './reverseDns';
+import { LAN_BRIDGES } from './lanBridges';
+import { parseNeighbours } from './neighbours';
 
 interface ConnectedDevicesFeatureConfig extends FeatureConfig {
   bridge_interfaces?: string[];
@@ -33,9 +35,6 @@ interface BridgeInfo {
   cidr?: string;
 }
 
-/** The host's LAN bridges; Docker and libvirt bridges are left out. */
-const MONITORED_BRIDGES = new Set(['localBridge', 'publicBridge', 'internalBridge']);
-
 /** Every command here only reads, on every tick: logged at debug (see execute_argv `quiet`). */
 const run = (file: string, args: string[]) => execute_argv(file, args, { quiet: true });
 
@@ -57,7 +56,7 @@ export class ConnectedDevices extends BaseFeature {
     }
     for (const line of result.stdout.split('\n')) {
       const match = line.match(/^\d+:\s*([\w-]+):/);
-      if (match && MONITORED_BRIDGES.has(match[1])) {
+      if (match && LAN_BRIDGES.has(match[1])) {
         const bridgeInfo = await this.getBridgeInfo(match[1]);
         if (bridgeInfo) bridges.push(bridgeInfo);
       }
@@ -90,13 +89,8 @@ export class ConnectedDevices extends BaseFeature {
       logger.error(`Error getting neighbours of ${bridgeName}: exit ${neighResult.exitCode}: ${neighResult.stderr.trim()}`);
       return devices;
     }
-    for (const line of neighResult.stdout.split('\n')) {
-      const match = line.match(/^(\d+\.\d+\.\d+\.\d+)\s+lladdr\s+([\w:]+)\s+(\w+)/);
-      if (match && (match[3] === 'REACHABLE' || match[3] === 'STALE' || match[3] === 'DELAY')) {
-        devices.push({ ip: match[1], mac: match[2].toLowerCase(), bridge: bridgeName, connection_type: 'arp' });
-      }
-    }
-    return devices;
+    return parseNeighbours(neighResult.stdout)
+      .map(({ ip, mac }) => ({ ip, mac, bridge: bridgeName, connection_type: 'arp' as const }));
   }
 
   private async getDhcpDevices(bridgeName: string): Promise<ConnectedDevice[]> {

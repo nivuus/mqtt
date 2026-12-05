@@ -187,7 +187,7 @@ All entities are linked to a single device in HA with:
 │   ├── mqtt/              # MQTT client wrapper
 │   ├── utils/             # Utilities (logger, exec, MAC vendor lookup)
 │   ├── homeassistant/     # HA discovery services
-│   ├── cli/               # `event` CLI (no `alert` command, see docs/CLI.md)
+│   ├── cli/               # `event` and `migrate-dhcp-hosts` CLI (no `alert`; docs/CLI.md)
 │   └── config.ts          # Configuration manager (CRITICAL: maintains entity consistency)
 ├── config/
 │   └── agent.yaml         # Main configuration file
@@ -201,11 +201,10 @@ entity's `unique_id` or `objectId` breaks it: run its tests (`test/fixtures/host
 `ha-dashboard/README.md` for deployment.
 
 User docs: `README.md`, `docs/CLI.md`, `docs/ALERTS.md`, `ENTITIES.md` (index: `docs/index.md`).
-
 Topic notes in `docs/claude/`:
 - `guest-vpn-host-notes.md` — guest VPN bench findings: firewalld reload failure (12:09 incident), NM/OpenVPN behaviour
-- `guest-vpn-bench.md` — how to rebuild the isolated bench VM (`scripts/bench/`, not packaged)
-- `guest-vpn-live.md` — live rollout on the router (2026-11-09): steps, outage and recovery timings
+- `guest-vpn-bench.md`, `guest-vpn-live.md` — rebuilding the isolated bench VM (`scripts/bench/`, not packaged); the live rollout on the router (2026-11-09): steps, outage and recovery timings
+- `dhcp-reservations.md` — DHCP reservations: the agent owns `/etc/dnsmasq-dhcp-hosts.d`, never edits `domain.conf`
 - `packaging.md` — .deb version from the tags, release asset (fpm on CI), packaged defaults vs `/etc` host settings, why no conffile
 
 ## Critical Implementation Notes

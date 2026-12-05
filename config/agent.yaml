@@ -99,6 +99,9 @@ features:
     enabled: true
     update_interval_seconds: 300 # Check connected devices every 5 minutes
     # bridge_interfaces: ["br-lan", "br-public"] # Optional: specify bridge interfaces, otherwise auto-detect
+  dhcp_reservations:
+    enabled: true
+    update_interval_seconds: 300 # Re-read the hosts directory every 5 minutes (a hand edit, a lease change)
   pppoe_credentials:
     enabled: true # Set to false if not using PPPoE or if paths are different
     update_interval_seconds: 21600 # Check every 6 hours

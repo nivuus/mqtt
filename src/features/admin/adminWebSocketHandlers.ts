@@ -1,6 +1,7 @@
 /**
  * WebSocket API of the privileged changes: `admin.firewall_rule`, `admin.interface_zone`,
  * `admin.wifi_create`, `admin.wifi_update`, `admin.wifi_delete`, `admin.pppoe_credentials`,
+ * `admin.dhcp_reserve`, `admin.dhcp_release`,
  * and the host actions of adminHostHandlers.ts (service restart, VM power, hostapd reload,
  * guest VPN, UPS battery test).
  *
@@ -21,6 +22,7 @@ import { WizardHandler } from '../../websocket/WizardHandler';
 import { FirewallManager } from '../firewall/FirewallManager';
 import { HostapdManager } from '../wifi/HostapdManager';
 import { PppoeCredentials } from '../network/PppoeCredentials';
+import { DhcpReservations } from '../network/DhcpReservationsFeature';
 import { NetworkChanges } from '../wifi/wifiChanges';
 import { malformed, malformedField, unavailable } from './adminAnswers';
 import { createAdminHostHandlers, hostFeaturesOf } from './adminHostHandlers';
@@ -30,10 +32,11 @@ export interface AdminFeatures {
   firewall?: Pick<FirewallManager, 'changeRule' | 'changeInterfaceZone'>;
   wifi?: Pick<HostapdManager, 'createNetwork' | 'updateNetwork' | 'deleteNetwork'>;
   pppoe?: Pick<PppoeCredentials, 'changeCredentials'>;
+  dhcp?: Pick<DhcpReservations, 'reserve' | 'release'>;
 }
 
 
-export function createAdminHandlers({ firewall, wifi, pppoe }: AdminFeatures): FeatureHandlers {
+export function createAdminHandlers({ firewall, wifi, pppoe, dhcp }: AdminFeatures): FeatureHandlers {
   return {
     // { op: 'add' | 'remove', zone, rule: { kind, ... } } -- the JSON the rule/set topic takes.
     firewall_rule: async (params) => (firewall ? firewall.changeRule(params) : unavailable('firewalld_manager')),
@@ -81,6 +84,20 @@ export function createAdminHandlers({ firewall, wifi, pppoe }: AdminFeatures): F
       const bad = malformedField(params, ['username'], ['password']);
       return bad ? malformed(bad) : pppoe.changeCredentials(params.username as string, (params.password as string | undefined) ?? '');
     },
+
+    // { mac, ip, label? } -- creates or replaces the reservation of the MAC.
+    dhcp_reserve: async (params) => {
+      if (!dhcp) return unavailable('dhcp_reservations');
+      const bad = malformedField(params, ['mac', 'ip'], ['label']);
+      return bad ? malformed(bad) : dhcp.reserve(params);
+    },
+
+    // { mac }
+    dhcp_release: async (params) => {
+      if (!dhcp) return unavailable('dhcp_reservations');
+      const bad = malformedField(params, ['mac']);
+      return bad ? malformed(bad) : dhcp.release(params);
+    },
   };
 }
 
@@ -95,6 +112,7 @@ export function registerAdminHandlers(wizard: WizardHandler | null, features: Ba
       firewall: features.find((f): f is FirewallManager => f instanceof FirewallManager),
       wifi: features.find((f): f is HostapdManager => f instanceof HostapdManager),
       pppoe: features.find((f): f is PppoeCredentials => f instanceof PppoeCredentials),
+      dhcp: features.find((f): f is DhcpReservations => f instanceof DhcpReservations),
     }),
     ...createAdminHostHandlers(hostFeaturesOf(features)),
   });

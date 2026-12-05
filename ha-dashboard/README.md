@@ -40,6 +40,7 @@ server dashboard from the entities this agent publishes. It replaced, on
 | `src/cpu-cores-card.js` | The custom core grid |
 | `src/edit/form-card.js` | Edit form bound to text/select entities (Wi-Fi networks, PPPoE) |
 | `src/edit/zone-card.js` | Firewall zone editor: rules with Delete, Add form, agent's rule command |
+| `src/edit/reservations-card.js` | Fixed DHCP addresses editor (Network page): reservations with Edit and Remove, Fix form |
 | `src/edit/dom.js` | Shared look of the edit cards (theme variables only) |
 | `src/views/rows.js` | Table rows shared by views (services, VMs) |
 | `test/` | `node --test`; `fixtures/host.json` is the reference host's registry, anonymised |

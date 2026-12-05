@@ -152,3 +152,9 @@ export function wifi(q) {
     },
   };
 }
+
+/** The sensor listing the DHCP reservations (state: how many; attributes: the lists). */
+export const dhcpReservations = (q) => q.id('dhcp_reservations_list');
+
+/** Bridges whose clients can be given a fixed address: never the guest network. */
+export const RESERVABLE_BRIDGES = ['localBridge', 'internalBridge'];

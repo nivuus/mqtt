@@ -1,7 +1,7 @@
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { writeFileAtomic0600 } from '../atomicFile';
+import { writeFileAtomic, writeFileAtomic0600 } from '../atomicFile';
 
 describe('writeFileAtomic0600', () => {
   let dir: string;
@@ -37,5 +37,23 @@ describe('writeFileAtomic0600', () => {
     }) as typeof fs.open);
     await expect(writeFileAtomic0600(file, 'secret')).rejects.toThrow(/fsync failed/);
     expect(await fs.readdir(dir)).toEqual([]);
+  });
+});
+
+describe('writeFileAtomic', () => {
+  let dir: string;
+  beforeEach(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), 'atomic-')); });
+  afterEach(async () => { await fs.rm(dir, { recursive: true, force: true }); });
+
+  it('gives the file exactly the requested mode, whatever the umask', async () => {
+    const file = path.join(dir, 'f.conf');
+    const previous = process.umask(0o077);
+    try {
+      await writeFileAtomic(file, 'content', 0o644);
+    } finally {
+      process.umask(previous);
+    }
+    expect((await fs.stat(file)).mode & 0o777).toBe(0o644);
+    expect(await fs.readdir(dir)).toEqual(['f.conf']);
   });
 });

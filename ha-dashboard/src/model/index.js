@@ -25,6 +25,7 @@ export function buildModel(entries, states) {
     guestVpn: net.guestVpn(q),
     firewall: net.firewall(q, ifaces),
     wifi: net.wifi(q),
+    reservations: net.dhcpReservations(q),
     services: ops.services(q),
     vms: ops.vms(q),
     gaming: ops.gaming(q),
