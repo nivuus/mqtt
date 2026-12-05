@@ -72,6 +72,31 @@ function sectionOfSsid(lines: string[], ssid: string): Section | undefined {
   return sections(lines).find((s) => sectionValue(lines, s, 'ssid') === ssid);
 }
 
+/** One BSS as written in a file: what a client of that BSS joins, before BSSes are merged by SSID. */
+export type BssConfig = Pick<NetworkConfig, 'ssid' | 'password' | 'securityType' | 'bridge' | 'hidden'>;
+
+/** Every BSS of the file, one entry per section, never merged by SSID. */
+export function parseBssConfigs(content: string): BssConfig[] {
+  if (!content) return [];
+  const lines = content.split('\n');
+  const result: BssConfig[] = [];
+  for (const section of sections(lines)) {
+    const ssid = sectionValue(lines, section, 'ssid');
+    if (!ssid) continue;
+    const keyMgmt = sectionValue(lines, section, 'wpa_key_mgmt');
+    const wpa = sectionValue(lines, section, 'wpa');
+    const hiddenValue = sectionValue(lines, section, 'ignore_broadcast_ssid');
+    result.push({
+      ssid,
+      password: sectionValue(lines, section, 'wpa_passphrase') ?? sectionValue(lines, section, 'sae_password') ?? '',
+      securityType: !wpa || wpa === '0' ? 'Open' : securityTypeFromKeyMgmt(keyMgmt ?? 'WPA-PSK'),
+      bridge: sectionValue(lines, section, 'bridge'),
+      hidden: hiddenValue !== undefined && hiddenValue !== '0',
+    });
+  }
+  return result;
+}
+
 export function parseNetworkConfig(content: string, filePath: string): Map<string, NetworkConfig> {
   const networks = new Map<string, NetworkConfig>();
   if (!content) return networks;

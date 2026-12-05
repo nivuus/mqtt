@@ -139,6 +139,18 @@ describe('HostapdManager never publishes a passphrase', () => {
     expect(leaks('party-secret-91')).toEqual([]);
   });
 
+  it('same SSID on localBridge and publicBridge never yields the localBridge passphrase', async () => {
+    await feature.stop();
+    radio = RADIO.replace('ssid=guests', 'ssid=home');
+    client = new MockMqttClient();
+    await client.connect();
+    feature = new HostapdManager(client, 'hostapd_manager');
+    await feature.start();
+    expect(leaks(HOME_SECRET, GUEST_SECRET)).toEqual([]);
+    expect(statesOn('guest/attributes').every((m) => String(m.message) === '')).toBe(true);
+    expect(String(client.publishedMessages.filter((m) => m.topic === GUEST_DISCOVERY_TOPIC).pop()!.message)).toBe('');
+  });
+
   it('does not echo a passphrase typed for an existing network, and applies it', async () => {
     await send('network_1/password/set', 'typed-secret-55');
     await send('network_1/command/apply', 'APPLY');

@@ -15,7 +15,7 @@ import logger from '../../utils/logger';
 import { ActionResult, failure } from '../../core/actionResult';
 import { SecurityType, isSecurityType, networkConfigProblem, networkProblemText } from './securityProfiles';
 import {
-  NetworkConfig, parseNetworkConfig, listBridges, addBss, updateNetwork, removeNetwork, defaultBridge,
+  NetworkConfig, BssConfig, parseNetworkConfig, parseBssConfigs, listBridges, addBss, updateNetwork, removeNetwork, defaultBridge,
 } from './hostapdConfigText';
 import { ApplyMode, ApplyResult, readHostapdConfig, writeHostapdConfig, applyToHostapd } from './hostapdService';
 import { SerialQueue } from '../vpn/serialQueue';
@@ -39,6 +39,7 @@ export class HostapdManager extends BaseFeature {
   protected featureConfig: HostapdManagerFeatureConfig;
   private networks: Map<string, NetworkConfig> = new Map();
   private bridges: string[] = [];
+  private bsses: BssConfig[] = []; // every BSS of every file, unmerged: the guest join data is derived from these
   private pendingChanges: Map<string, Partial<NetworkConfig>> = new Map();
   private form: NewNetworkForm = { ssid: '', password: '', securityType: 'WPA2/WPA3-Mixed', bridge: '' };
   private networkIdCounter = 0;
@@ -249,11 +250,13 @@ export class HostapdManager extends BaseFeature {
   private async loadNetworks(): Promise<boolean> {
     const networks = new Map<string, NetworkConfig>();
     const bridges = new Set<string>();
+    const bsses: BssConfig[] = [];
     let failed = false;
     for (const path of this.configPaths) {
       try {
         const content = await readHostapdConfig(path);
         listBridges(content).forEach((b) => bridges.add(b));
+        bsses.push(...parseBssConfigs(content));
         parseNetworkConfig(content, path).forEach((network, ssid) => {
           const existing = networks.get(ssid);
           if (!existing) return networks.set(ssid, network);
@@ -269,6 +272,7 @@ export class HostapdManager extends BaseFeature {
     }
     this.networks = networks;
     this.bridges = [...bridges];
+    this.bsses = bsses;
     return !failed;
   }
 
@@ -328,7 +332,7 @@ export class HostapdManager extends BaseFeature {
    * one guest network the entity is withdrawn and its retained values cleared.
    */
   private async publishGuestJoin(): Promise<void> {
-    const result = guestJoinInfo(this.networks.values(), GUEST_BRIDGE);
+    const result = guestJoinInfo(this.bsses, GUEST_BRIDGE);
     const status = result.ok ? 'published' : result.reason;
     if (result.ok) {
       if (this.guestStatus !== 'published') {

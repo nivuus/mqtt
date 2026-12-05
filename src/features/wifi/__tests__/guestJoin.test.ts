@@ -43,6 +43,15 @@ describe('guestJoinInfo', () => {
     expect(guestJoinInfo([net(), net({ password: 'other' })], 'publicBridge')).toEqual({ ok: false, reason: 'ambiguous' });
   });
 
+  it('the guest SSID also served on another bridge is ambiguous, never the other passphrase', () => {
+    const home = net({ ssid: 'guests', password: 'home-secret', bridge: 'localBridge', isPrimary: true });
+    for (const list of [[home, net()], [net(), home]]) {
+      const result = guestJoinInfo(list, 'publicBridge');
+      expect(result).toEqual({ ok: false, reason: 'ambiguous' });
+      expect(JSON.stringify(result)).not.toContain('home-secret');
+    }
+  });
+
   it('a network on another bridge is never returned', () => {
     const home = net({ ssid: 'home', password: 'home-secret', bridge: 'localBridge', isPrimary: true });
     expect(guestJoinInfo([home, net()], 'publicBridge')).toMatchObject({ ok: true, join: { ssid: 'guests' } });
