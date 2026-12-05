@@ -78,4 +78,5 @@ export default {
   'col.destination': 'Destination',
   'empty.devices': 'No device seen on this network.',
   'empty.packages': 'No package to upgrade.',
+  'col.fixed': 'Fixed',
 };

@@ -78,4 +78,5 @@ export default {
   'col.destination': 'Destination',
   'empty.devices': 'Aucun appareil vu sur ce réseau.',
   'empty.packages': 'Aucun paquet à mettre à jour.',
+  'col.fixed': 'Fixe',
 };

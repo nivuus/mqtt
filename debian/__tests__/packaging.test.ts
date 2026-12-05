@@ -66,3 +66,26 @@ describe('the shipped config/agent.yaml', () => {
     expect(config.mqtt.base_topic).toBe('system_agent');
   });
 });
+
+describe('debian/postinst.sh and the DHCP hosts directory', () => {
+  const postinst = fs.readFileSync(path.join(ROOT, 'debian', 'postinst.sh'), 'utf8');
+  const hostsDir = '/etc/dnsmasq-dhcp-hosts.d';
+
+  it('creates it root-owned 0755, and only when it is absent', () => {
+    expect(postinst).toMatch(new RegExp(`if \\[ ! -e "\\$\\{DHCP_HOSTS_DIR\\}" \\]; then\\s+install -d -o root -g root -m 0755 "\\$\\{DHCP_HOSTS_DIR\\}"`));
+    expect(postinst).toContain(`DHCP_HOSTS_DIR="${hostsDir}"`);
+  });
+
+  it('never changes the mode or owner of one that exists', () => {
+    expect(postinst).not.toMatch(/\bch(mod|own)\b/);
+  });
+});
+
+describe('the shipped config/agent.yaml DHCP reservations', () => {
+  it('enables the feature and re-reads every 5 minutes', () => {
+    const config = yaml.load(fs.readFileSync(path.join(ROOT, 'config', 'agent.yaml'), 'utf8')) as {
+      features: Record<string, Record<string, unknown>>;
+    };
+    expect(config.features.dhcp_reservations).toEqual(expect.objectContaining({ enabled: true, update_interval_seconds: 300 }));
+  });
+});

@@ -20,6 +20,7 @@ import { FirewallManager } from '../features/firewall/FirewallManager';
 import { HostapdManager } from '../features/wifi/HostapdManager';
 import { VmManager } from '../features/vm/VmManager';
 import { ConnectedDevices } from '../features/network/ConnectedDevices';
+import { DhcpReservations } from '../features/network/DhcpReservationsFeature';
 import { PppoeCredentials } from '../features/network/PppoeCredentials';
 import { SmartStatus } from '../features/disk/SmartStatus';
 import { EventMonitor } from '../features/events/EventMonitor';
@@ -53,6 +54,7 @@ const availableFeatures: { [key: string]: FeatureConstructor } = {
   hostapd_manager: HostapdManager,
   vm_manager: VmManager,
   connected_devices: ConnectedDevices,
+  dhcp_reservations: DhcpReservations,
   pppoe_credentials: PppoeCredentials,
   smart_status: SmartStatus,
   event_monitor: EventMonitor,

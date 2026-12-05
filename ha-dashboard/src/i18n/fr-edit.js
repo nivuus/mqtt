@@ -1,4 +1,4 @@
-// French words of the edit cards (form-card.js, zone-card.js).
+// French words of the edit cards (form-card.js, zone-card.js, reservations-card.js).
 
 export default {
   'form.cancel': 'Annuler',
@@ -37,4 +37,21 @@ export default {
   'zone.field.toaddr': 'adresse de destination',
   'zone.field.toport': 'port de destination',
   'zone.field.kind': 'type de règle',
+  'reservation.title': 'Adresses fixes',
+  'reservation.add': 'Fixer une adresse',
+  'reservation.device': 'Appareil',
+  'reservation.address': 'Adresse',
+  'reservation.label': 'Étiquette',
+  'reservation.save': 'Fixer',
+  'reservation.edit': 'Modifier',
+  'reservation.remove': 'Supprimer',
+  'reservation.confirmRemove': 'Supprimer l’adresse fixe de {name} ?',
+  'reservation.moves': '{name} prendra {ip} à son prochain renouvellement.',
+  'reservation.legacy': 'À migrer',
+  'reservation.pending': 'S’applique au prochain redémarrage du réseau',
+  'reservation.notConfigured': 'dnsmasq ne lit pas le dossier des réservations : elles ne peuvent pas s’appliquer.',
+  'reservation.none': 'Aucune adresse fixe',
+  'reservation.foreign': 'Fichiers non gérés ici : {files}',
+  'reservation.done.remove': 'Adresse fixe supprimée.',
+  'reservation.done.add': 'Adresse fixée.',
 };

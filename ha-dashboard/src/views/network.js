@@ -1,8 +1,9 @@
 // "Network": throughput, every interface in one table, guest VPN, PPPoE
 // fallback, then the clients of each bridge.
 
-import { list, row, table, history, markdown, section, view, formCard } from '../cards.js';
+import { list, row, table, history, markdown, section, view, formCard, reservationsCard } from '../cards.js';
 import { devicesTable } from './templates.js';
+import { RESERVABLE_BRIDGES } from '../model/network.js';
 import { guestVpnRows } from './host-actions.js';
 
 export function network(m, t, offers) {
@@ -14,8 +15,10 @@ export function network(m, t, offers) {
     ], { column_span: 2 }),
     section([guestVpn(m, t, offers)]),
     section(pppoe(m, t)),
+    section([reservationsCard(m.reservations, m.bridges.filter((b) => RESERVABLE_BRIDGES.includes(b.name)).map((b) => b.devices))],
+      { column_span: 2 }),
     ...m.bridges.map((b) => section([
-      markdown(devicesTable(b.devices, t), {
+      markdown(devicesTable(b.devices, t, RESERVABLE_BRIDGES.includes(b.name) ? m.reservations : undefined), {
         title: t('name.devicesOn', { bridge: t.bridge(b.name) }), grid_options: { columns: 'full' },
       }),
     ], { column_span: 2 })),

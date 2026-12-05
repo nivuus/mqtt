@@ -32,6 +32,14 @@ fi
 mkdir -p /opt/mqtt-system-agent/config
 echo "Ensured /opt/mqtt-system-agent/config directory exists."
 
+# dnsmasq's hosts directory, where the agent keeps the DHCP reservations. Only created when
+# absent: an existing one is the host's, and its owner and mode are never changed.
+DHCP_HOSTS_DIR="/etc/dnsmasq-dhcp-hosts.d"
+if [ ! -e "${DHCP_HOSTS_DIR}" ]; then
+  install -d -o root -g root -m 0755 "${DHCP_HOSTS_DIR}"
+  echo "Created ${DHCP_HOSTS_DIR}."
+fi
+
 # Reload systemd to recognize changes
 echo "Reloading systemd daemon..."
 systemctl daemon-reload

@@ -117,3 +117,9 @@ export const zoneCard = (zone) => ({
   services: zone.services, ports: zone.ports, forwards: zone.forwards, masquerade: zone.masquerade,
   grid_options: { columns: 'full' },
 });
+
+/** The editor of the fixed addresses (edit/reservations-card.js); null when the agent publishes no list. */
+export const reservationsCard = (reservations, devices) => (reservations ? {
+  type: 'custom:nivuus-reservations-card', reservations, devices: devices.filter(Boolean),
+  grid_options: { columns: 'full' },
+} : null);
