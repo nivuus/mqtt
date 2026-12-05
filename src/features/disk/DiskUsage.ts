@@ -88,8 +88,9 @@ export class DiskUsage extends BaseFeature {
           filesystem: fs.fs,
           mount_point: fs.mount,
           type: fs.type,
-          total_gb: totalGb.toFixed(2),
-          used_gb: usedGb.toFixed(2),
+          // Numbers, not text: Home Assistant formats them in the user's locale and can sort them.
+          total_gb: Number(totalGb.toFixed(2)),
+          used_gb: Number(usedGb.toFixed(2)),
         };
         await this.publishAttributes(`${this.featureName}/${objectId}/attributes`, attributes, true);
       }

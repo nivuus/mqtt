@@ -1,6 +1,7 @@
-// Editor of one firewalld zone: its interfaces, then its services, open ports
-// and port forwards as lists with a Delete on each line, then an "Add a rule"
-// form. Deleting asks for confirmation on the line itself.
+// Editor of one firewalld zone. Closed, it is one line: the zone, its
+// interfaces, NAT and how many rules it holds. Opened, its services, open
+// ports and port forwards are lists with a Delete on each line, then an "Add a
+// rule" form. Deleting asks for confirmation on the line itself.
 //
 // Changes go through the admin-only actions of the `nivuus_wizard` integration
 // (admin-service.js): Home Assistant checks that the user is an administrator,
@@ -63,6 +64,7 @@ function defineCard() {
       this._sent = false; // a change is on its way
       this._outcome = null;
       this._signature = undefined;
+      this._open = false;
     }
 
     set hass(hass) {
@@ -91,6 +93,8 @@ function defineCard() {
       this._card = el('ha-card');
       this._card.append(el('div', { className: 'header' }, [el('ha-icon', { icon: 'mdi:shield-outline' }),
         el('h2', { textContent: t('name.zone', { zone: this._config.zone }) })]));
+      this._toggle = button('', () => this._setOpen(!this._open), { iconName: 'mdi:chevron-down' });
+      this._card.querySelector('.header').append(this._toggle);
       this._sub = el('div', { className: 'sub' });
       this._lists = el('div', { className: 'body' });
       this._add = el('div', { className: 'add' });
@@ -98,6 +102,17 @@ function defineCard() {
       this._card.append(this._sub, this._lists, this._add, this._status);
       root.append(this._card);
       this._renderAdd();
+      this._setOpen(false);
+    }
+
+    _setOpen(open) {
+      const t = this._t;
+      this._open = open;
+      this._lists.hidden = !open;
+      this._add.hidden = !open;
+      this._toggle.setAttribute('aria-expanded', String(open));
+      this._toggle.replaceChildren(el('ha-icon', { icon: open ? 'mdi:chevron-up' : 'mdi:chevron-down' }),
+        el('span', { textContent: open ? t('action.close') : t('action.edit') }));
     }
 
     _renderLists() {
@@ -109,6 +124,9 @@ function defineCard() {
         ...(c.otherInterfaces ? [el('span', { className: 'chip', textContent: `+${c.otherInterfaces}`, title: t('zone.otherInterfaces', { n: c.otherInterfaces }) })] : []),
         ...(c.interfaces?.length || c.otherInterfaces ? [] : [el('span', { textContent: t('zone.noInterface') })]),
         ...(nat ? [el('span', { className: 'chip on', textContent: t('name.masquerade') })] : []),
+        el('span', { className: 'counts', textContent: [
+          [c.services, 'services', 'zone.count.services'], [c.ports, 'ports', 'zone.count.ports'], [c.forwards, 'forwards', 'zone.count.forwards'],
+        ].filter(([e]) => e && this._hass.states[e]).map(([e, a, key]) => t(key, { n: this._attr(e, a).length })).join(' · ') }),
       );
       const groups = [
         ['service', t('col.services'), c.services, this._attr(c.services, 'services')],

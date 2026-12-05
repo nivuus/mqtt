@@ -40,17 +40,37 @@ server dashboard from the entities this agent publishes. It replaced, on
 | `src/cpu-cores-card.js` | The custom core grid |
 | `src/edit/form-card.js` | Edit form bound to text/select entities (Wi-Fi networks, PPPoE) |
 | `src/edit/zone-card.js` | Firewall zone editor: rules with Delete, Add form, agent's rule command |
-| `src/edit/reservations-card.js` | Fixed DHCP addresses editor (Network page): reservations with Edit and Remove, Fix form |
+| `src/edit/devices-card.js` | The devices of one network (Network page), with Fix / Edit / Release on each line where fixed addresses exist |
+| `src/edit/reservations.js` | Pure: device rows merged with the agent's fixed addresses, payloads, worded refusals |
+| `src/count-row.js` | Entities-card row counting, live, the entities in a state (pending updates on the overview) |
 | `src/edit/dom.js` | Shared look of the edit cards (theme variables only) |
 | `src/views/rows.js` | Table rows shared by views (services, VMs) |
-| `test/` | `node --test`; `fixtures/host.json` is the reference host's registry, anonymised |
+| `test/` | `node --test`; `fixtures/host.json` is the reference host's registry, anonymised; `features.test.js` checks against `fixtures/features-baseline.json` that no entity or action the dashboard offered is lost |
 
 The **overview** starts with "Needs attention": each check is a card with a
 visibility condition (filesystem above 85 %, SMART not `PASSED`, a service not
 `active`, UPS on battery, CPU above 85 °C, MCE or thermal events, guest VPN wanted
-but down, pending updates). Home Assistant evaluates the conditions in the
+but down). Home Assistant evaluates the conditions in the
 browser, so the section follows the server live. The all-clear note uses
 `not` + `or`, because Home Assistant's `not` means "not all".
+
+**Each thing in one place (2026-12-05).** The owner asked for the simplest page
+that loses no feature, so nothing is shown twice: services and VMs live on their
+tab (a failing one shows under "Needs attention"), updates are one counted line on
+the overview and one table on Maintenance (up-to-date rows folded), a graph's
+legend gives the current values so the lists below it hold only the rest, and
+what is edited is edited where it is read: a Wi-Fi network's line opens into its
+form, a firewall zone's line into its editor, a device's line into its fixed
+address. `test/features.test.js` keeps that promise: an entity or an action the
+dashboard offered before must still be reachable. Entities that are only noise in
+some states (networks nobody is on, the Windows disk while the VM is off, the
+split-lock history before the first one) hide behind live visibility conditions,
+never behind a value frozen when the view was generated.
+
+**Markdown templates are strict.** The markdown card renders its template with
+`strict: true`: one missing attribute and the whole card is blank. The security
+details used to be such a template and showed nothing; they are now the rows'
+`secondary_info` (any attribute, natively). Prefer stock rows to templates.
 
 **Editing.** Add / edit / delete blocks look like Home Assistant's settings
 dialogs, with confirmations inline in the card. A form card keeps its values

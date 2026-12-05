@@ -18,6 +18,9 @@ export const STYLE = `
   tbody tr.clickable { cursor: pointer; }
   tbody tr.clickable:hover { background: var(--secondary-background-color); }
   .end { text-align: end; }
+  /* On a narrow screen the table scrolls sideways; the actions stay in view at its end. */
+  td.actions, th.actions { position: sticky; inset-inline-end: 0; background: var(--ha-card-background, var(--card-background-color, #fff)); }
+  tbody tr.clickable:hover td.actions { background: var(--secondary-background-color); }
   .num { font-variant-numeric: tabular-nums; }
   .muted { color: var(--secondary-text-color); }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 8px; vertical-align: middle; background: var(--disabled-color, #bdbdbd); }
@@ -29,6 +32,7 @@ export const STYLE = `
   button.action:hover { background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
   button.action:focus-visible { outline: 2px solid var(--primary-color); }
   button.action ha-icon { --mdc-icon-size: 18px; }
+  button.action.fold { margin: 4px 8px 8px; color: var(--secondary-text-color); }
   .empty { padding: 16px; color: var(--secondary-text-color); }
 `;
 

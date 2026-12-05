@@ -248,9 +248,10 @@ export class WindowsDiskUsage extends BaseFeature {
           volume_label: volume.FileSystemLabel,
           filesystem: volume.FileSystem,
           drive_letter: volume.DriveLetter,
-          used_gb: volume.UsedGB.toFixed(2),
-          free_gb: volume.FreeGB.toFixed(2),
-          total_gb: volume.SizeGB.toFixed(2)
+          // Numbers, not text: Home Assistant formats them in the user's locale and can sort them.
+          used_gb: Number(volume.UsedGB.toFixed(2)),
+          free_gb: Number(volume.FreeGB.toFixed(2)),
+          total_gb: Number(volume.SizeGB.toFixed(2))
         });
 
         logger.debug(`[${this.featureName}] Published space metrics for ${volume.DriveLetter}`);

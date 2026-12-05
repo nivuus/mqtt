@@ -21,10 +21,14 @@ export function entities(rows, opts = {}) {
   return { type: 'entities', entities: list, ...opts };
 }
 
+/** A history-graph curve with its own name in the legend; null when the entity is missing. */
+export const curve = (entity, name) => (entity ? { entity, name } : null);
+
 export const row = (entity, name, extra = {}) => (entity ? { entity, ...(name && { name }), ...extra } : null);
 
+/** A history graph; `ids` are entity ids or `{ entity, name }` (missing entities are dropped). */
 export function history(ids, opts = {}) {
-  const list = ids.filter(Boolean);
+  const list = ids.filter((i) => (typeof i === 'string' ? i : i?.entity));
   if (!list.length) return null;
   return { type: 'history-graph', hours_to_show: 24, entities: list, grid_options: { columns: 'full' }, ...opts };
 }
@@ -88,18 +92,6 @@ export function adminRow(shown, name, icon, actionName, tap, extra = {}) {
 export const list = (title, icon, rows, opts = {}) =>
   entities(rows, { title, icon, state_color: true, grid_options: { columns: 'full' }, ...opts });
 
-/** An entities-card row that presses a button entity, confirmed when `confirm` is set. */
-export function buttonRow(entity, name, icon, actionName, confirm) {
-  if (!entity) return null;
-  return {
-    type: 'button', name, icon, action_name: actionName,
-    tap_action: {
-      action: 'perform-action', perform_action: 'button.press', target: { entity_id: entity },
-      ...(confirm && { confirmation: { text: confirm } }),
-    },
-  };
-}
-
 /**
  * An edit form (edit/form-card.js) whose fields read input entities and whose
  * Save calls an admin-only action; null when none of its entities exists on
@@ -118,8 +110,11 @@ export const zoneCard = (zone) => ({
   grid_options: { columns: 'full' },
 });
 
-/** The editor of the fixed addresses (edit/reservations-card.js); null when the agent publishes no list. */
-export const reservationsCard = (reservations, devices) => (reservations ? {
-  type: 'custom:nivuus-reservations-card', reservations, devices: devices.filter(Boolean),
-  grid_options: { columns: 'full' },
+/**
+ * The devices of one bridge (edit/devices-card.js). `reservations` is given only for the
+ * bridges that can have fixed addresses, never the guest one.
+ */
+export const devicesCard = (title, bridge, devices, reservations, opts = {}) => (devices ? {
+  type: 'custom:nivuus-devices-card', title, bridge: bridge.name, devices,
+  ...(reservations && { reservations }), grid_options: { columns: 'full' }, ...opts,
 } : null);

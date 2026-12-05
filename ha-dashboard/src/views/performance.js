@@ -1,6 +1,10 @@
-// "Performance": history first, then one list per component.
+// "Performance": history first, then what the graphs do not show.
+//
+// A graph's legend already gives each curve's current value (load, memory,
+// every temperature), and a click on it opens the history; the lists below
+// hold only the rest, so nothing is read twice.
 
-import { list, row, history, section, view } from '../cards.js';
+import { list, row, history, curve, section, view } from '../cards.js';
 import { CORE_CARD_TYPE } from '../cpu-cores-card.js';
 import { upsTestRow } from './host-actions.js';
 
@@ -8,28 +12,26 @@ export function performance(m, t, offers) {
   const u = m.ups;
   return view('performance', t('view.performance'), [
     section([
-      history([m.cpu.load, m.memory.usage], { title: t('name.load24h') }),
+      history([curve(m.cpu.load, t('name.cpu')), curve(m.memory.usage, t('name.memory'))], { title: t('name.load24h') }),
       m.cpu.cores.length && {
         type: CORE_CARD_TYPE, title: t('name.cores'), cores: m.cpu.cores, grid_options: { columns: 'full' },
       },
-      history([m.cpu.temp, m.gpu.temp, ...m.board.temps.map((s) => s.entity)], { title: t('name.temps24h') }),
+      history([
+        curve(m.cpu.temp, t('name.cpuTemp')),
+        curve(m.cpu.socket, t('name.cpuSocket')),
+        curve(m.gpu.temp, t('name.gpuTemp')),
+        ...m.board.temps.map((s) => curve(s.entity, t(`name.temp.${s.key}`))),
+      ], { title: t('name.temps24h') }),
     ], { column_span: 2 }),
     section([
-      list(t('section.cpu'), 'mdi:cpu-64-bit', [
-        row(m.cpu.load, t('name.cpu')),
-        row(m.cpu.temp, t('name.cpuTemp')),
-        row(m.cpu.socket, t('name.cpuSocket')),
+      list(t('section.cpuMemory'), 'mdi:cpu-64-bit', [
+        row(m.memory.available, t('name.memoryAvailable')),
         row(m.cpu.machineChecks, t('name.machineChecks')),
         row(m.cpu.thermalEvents, t('name.thermalEvents')),
-      ]),
-      list(t('section.memory'), 'mdi:memory', [
-        row(m.memory.usage, t('name.memory')),
-        row(m.memory.available, t('name.memoryAvailable')),
         row(m.memory.errors, t('name.memoryErrors')),
       ]),
       list(t('section.gpu'), 'mdi:expansion-card', [
         row(m.gpu.utilization, t('name.gpuLoad')),
-        row(m.gpu.temp, t('name.gpuTemp')),
         row(m.gpu.power, t('name.gpuPower')),
         row(m.gpu.pstate, t('name.gpuPstate')),
         row(m.gpu.graphicsClock, t('name.gpuClock')),
@@ -38,8 +40,7 @@ export function performance(m, t, offers) {
       ]),
     ]),
     section([
-      list(t('section.board'), 'mdi:thermometer', [
-        ...m.board.temps.map((s) => row(s.entity, t(`name.temp.${s.key}`))),
+      list(t('section.board'), 'mdi:fan', [
         ...m.board.fans.map((e, i) => row(e, t('name.fan', { n: i + 1 }))),
         row(m.board.vcore, t('name.vcore')),
         ...m.board.rails.map((s) => row(s.entity, t(`name.rail.${s.key}`))),

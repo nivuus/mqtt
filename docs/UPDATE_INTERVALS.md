@@ -33,7 +33,7 @@ Aucune - Les données système ne nécessitent pas d'updates en dessous de 60 se
 |---------|-----------|--------|
 | `smart_status` | 3600s (1h) | La santé des disques évolue très lentement |
 | `hostapd_manager` | 3600s (1h) | La configuration WiFi est rarement modifiée |
-| `system_updates` | 86400s (24h) | Les mises à jour sont vérifiées une fois par jour |
+| `apt_updates`, `docker_updates` | 12 h (`check_interval_hours`) | Les mises à jour sont vérifiées deux fois par jour |
 | `pppoe_credentials` | 21600s (6h) | Les identifiants PPPoE changent rarement |
 
 ## Optimisations de Performance

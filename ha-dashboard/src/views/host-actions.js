@@ -55,16 +55,19 @@ export const upsTestRow = (u, t, offers) => adminRow(u.status && offers('test_up
 /** The owner's guest VPN choice: a read-only sensor (the agent declares no switch). */
 export const guestVpnState = (v, t) => row(v.enabled, t('name.guestVpn'));
 
-/** The guest VPN: its state, then the one action that changes it. */
+/**
+ * The guest VPN as one line: its name and the one action that changes it, which
+ * also says its state (Turn off while it is on). Without the action, the state alone.
+ */
 export function guestVpnRows(v, t, offers) {
   const shown = v.enabled && offers('set_guest_vpn');
-  const only = (condition, r) => r && { type: 'conditional', conditions: [{ condition: 'state', entity: v.enabled, ...condition }], row: r };
+  if (!shown) return [guestVpnState(v, t)];
+  const only = (condition, r) => ({ type: 'conditional', conditions: [{ condition: 'state', entity: v.enabled, ...condition }], row: r });
   return [
-    guestVpnState(v, t),
     // Not "off": before any choice is saved the sensor is unknown, and it must be possible to turn it on.
-    only({ state_not: 'on' }, adminRow(shown, t('action.vpnOn'), 'mdi:shield-lock', t('action.turnOn'),
+    only({ state_not: 'on' }, adminRow(true, t('name.guestVpnOff'), 'mdi:shield-off-outline', t('action.turnOn'),
       adminTap('set_guest_vpn', { enabled: true }))),
-    only({ state: 'on' }, adminRow(shown, t('action.vpnOff'), 'mdi:shield-off-outline', t('action.turnOff'),
+    only({ state: 'on' }, adminRow(true, t('name.guestVpnOn'), 'mdi:shield-lock', t('action.turnOff'),
       adminTap('set_guest_vpn', { enabled: false }, t('confirm.vpnOff')))),
   ];
 }

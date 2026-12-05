@@ -50,7 +50,8 @@ for (const { key } of VIEWS) {
       assert.ok(!(typeof node === 'number' && Number.isNaN(node)), `NaN at ${path}`);
       if (typeof node === 'string') {
         assert.doesNotMatch(node, KEY_PREFIXES, `untranslated key at ${path}`);
-        assert.doesNotMatch(node, /\{\w+\}/, `unfilled placeholder at ${path}`);
+        // A count the card fills live, from the states it sees.
+        if (!/\.(fold\.label|text\.some)$/.test(path)) assert.doesNotMatch(node, /\{\w+\}/, `unfilled placeholder at ${path}`);
       }
       if (node && typeof node === 'object' && typeof node.entity === 'string') {
         assert.ok(known.has(node.entity), `unknown entity ${node.entity} at ${path}`);
